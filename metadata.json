@@ -1,0 +1,10 @@
+{
+  "name": "mathawali",
+  "description": "تطبيق تعلم الاعداد الاولية\n",
+  "requestFramePermissions": [
+    "microphone"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
