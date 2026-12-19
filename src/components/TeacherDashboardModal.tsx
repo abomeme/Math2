@@ -69,8 +69,25 @@ export const TeacherDashboardModal: React.FC<TeacherDashboardModalProps> = ({
     } catch (err) {
       setAuthError(
         err instanceof Error
-          ? `تعذر تسجيل الدخول: ${err.message}`
+          ? err.message
           : 'تعذر تسجيل الدخول عبر Google.'
+      );
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleSwitchTeacherAccount = async () => {
+    setAuthLoading(true);
+    setAuthError(null);
+    try {
+      await signOutTeacher();
+      await signInTeacherWithGoogle();
+    } catch (err) {
+      setAuthError(
+        err instanceof Error
+          ? err.message
+          : 'تعذر تبديل الحساب عبر Google.'
       );
     } finally {
       setAuthLoading(false);
@@ -167,26 +184,38 @@ export const TeacherDashboardModal: React.FC<TeacherDashboardModalProps> = ({
               </div>
 
               {/* Firebase Auth Verification Strip */}
-              <div className="flex flex-col justify-between gap-3 rounded-xl border border-stone-300 bg-[#FAF6EB] p-4 sm:flex-row sm:items-center">
+              <div
+                className={`flex flex-col justify-between gap-3 rounded-xl border p-4 sm:flex-row sm:items-center ${
+                  teacherVerified
+                    ? 'border-emerald-300 bg-emerald-50/75'
+                    : firebaseUser
+                      ? 'border-rose-300 bg-rose-50/80'
+                      : 'border-amber-300 bg-amber-50/85'
+                }`}
+              >
                 <div>
-                  <p className="text-xs font-bold text-slate-800">
+                  <p className="text-xs font-extrabold text-slate-900">
                     {teacherVerified
-                      ? `متصل بحساب المعلم المعتمد: ${firebaseUser?.email}`
-                      : 'توثيق النشر السحابي الآمن (Firebase Auth)'}
+                      ? `✅ المزامنة التلقائية مفعّلة لجميع الطلاب (${firebaseUser?.email})`
+                      : firebaseUser
+                        ? `⚠️ الحساب الحالي غير مخوّل للنشر (${firebaseUser.email})`
+                        : '⚠️ خطوة واحدة لظهور أصواتك تلقائياً لكل من يفتح الرابط'}
                   </p>
-                  <p className="mt-0.5 text-xs text-stone-600">
+                  <p className="mt-0.5 text-xs text-stone-700">
                     {teacherVerified
-                      ? 'يمكنك حفظ التسجيلات الصوتية لتظهر لجميع الطلاب فوراً.'
-                      : `سجّل الدخول بحساب Google (${TEACHER_EMAIL}) لنشر الصوتيات لجميع الطلاب.`}
+                      ? 'أي تعديل أو تسجيل أو حذف تقوم به الآن يُنشر تلقائياً ويظهر فوراً لكل شخص يفتح رابط التطبيق.'
+                      : firebaseUser
+                        ? `للنشر التلقائي لكل الطلاب، بدّل الدخول إلى حساب المعلم (${TEACHER_EMAIL}).`
+                        : `الرقم السري (1234) يفتح الصفحة على هاتفك فقط. سجّل دخولك مرة واحدة بـ Google (${TEACHER_EMAIL}) لتظهر تعديلاتك تلقائياً لجميع المستخدمين.`}
                   </p>
                   {authError && (
-                    <p className="mt-1 text-xs font-bold text-rose-700">
+                    <p className="mt-1.5 text-xs font-bold text-rose-700">
                       {authError}
                     </p>
                   )}
                 </div>
 
-                {firebaseUser ? (
+                {teacherVerified ? (
                   <button
                     type="button"
                     onClick={() => void signOutTeacher()}
@@ -194,6 +223,20 @@ export const TeacherDashboardModal: React.FC<TeacherDashboardModalProps> = ({
                   >
                     <LogOut className="h-4 w-4" />
                     <span>تسجيل خروج</span>
+                  </button>
+                ) : firebaseUser ? (
+                  <button
+                    type="button"
+                    disabled={authLoading}
+                    onClick={() => void handleSwitchTeacherAccount()}
+                    className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-rose-700 px-4 py-2 text-xs font-bold text-white transition hover:bg-rose-800 disabled:opacity-60 whitespace-nowrap shrink-0"
+                  >
+                    <LogIn className="h-4 w-4" />
+                    <span>
+                      {authLoading
+                        ? 'جارٍ التبديل...'
+                        : 'التبديل لحساب المعلم'}
+                    </span>
                   </button>
                 ) : (
                   <button
@@ -206,7 +249,7 @@ export const TeacherDashboardModal: React.FC<TeacherDashboardModalProps> = ({
                     <span>
                       {authLoading
                         ? 'جارٍ الدخول...'
-                        : 'تسجيل دخول المعلم بـ Google'}
+                        : 'تفعيل النشر التلقائي بـ Google'}
                     </span>
                   </button>
                 )}
@@ -221,6 +264,10 @@ export const TeacherDashboardModal: React.FC<TeacherDashboardModalProps> = ({
                 teacherVerified={teacherVerified}
                 voiceClips={voiceClips}
                 onVoiceClipsChange={onVoiceClipsChange}
+                authLoading={authLoading}
+                onRequestTeacherSignIn={
+                  firebaseUser ? handleSwitchTeacherAccount : handleGoogleSignIn
+                }
               />
             </div>
           )}

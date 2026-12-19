@@ -4,6 +4,7 @@ import {
   Cloud,
   CloudUpload,
   HardDrive,
+  LogIn,
   Mic,
   Square,
   Trash2,
@@ -326,12 +327,16 @@ interface TeacherVoiceStudioProps {
   teacherVerified: boolean;
   voiceClips: VoiceClipsMap;
   onVoiceClipsChange: (next: VoiceClipsMap) => void;
+  authLoading?: boolean;
+  onRequestTeacherSignIn?: () => void;
 }
 
 export const TeacherVoiceStudio: React.FC<TeacherVoiceStudioProps> = ({
   teacherVerified,
   voiceClips,
   onVoiceClipsChange,
+  authLoading = false,
+  onRequestTeacherSignIn,
 }) => {
   const [recordingClipId, setRecordingClipId] = useState<VoiceClipId | null>(
     null
@@ -354,6 +359,9 @@ export const TeacherVoiceStudio: React.FC<TeacherVoiceStudioProps> = ({
   const streamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<number | null>(null);
+  const lastAutoSyncSignatureRef = useRef<string>('');
+  const voiceClipsRef = useRef<VoiceClipsMap>(voiceClips);
+  voiceClipsRef.current = voiceClips;
 
   const stopTracksAndTimer = () => {
     if (timerRef.current !== null) {
@@ -569,16 +577,22 @@ export const TeacherVoiceStudio: React.FC<TeacherVoiceStudioProps> = ({
     setBusyClipId(null);
   };
 
-  const handleSyncAllLocalToCloud = async () => {
-    if (!teacherVerified) return;
-    const localEntries = VOICE_SLOTS.map((s) => voiceClips[s.id]).filter(
+  const handleSyncAllLocalToCloud = async (isAuto = false) => {
+    if (!teacherVerified || syncingAll) return;
+    const latestMap = voiceClipsRef.current;
+    const localEntries = VOICE_SLOTS.map((s) => latestMap[s.id]).filter(
       (c): c is NonNullable<typeof c> => Boolean(c && c.source === 'local')
     );
     if (localEntries.length === 0) return;
 
+    const signature = localEntries
+      .map((c) => `${c.clipId}:${c.audioDataUrl.length}:${c.audioDataUrl.slice(-16)}`)
+      .join('|');
+    lastAutoSyncSignatureRef.current = signature;
+
     setSyncingAll(true);
-    setFeedback(null);
-    let currentMap = { ...voiceClips };
+    if (!isAuto) setFeedback(null);
+    let currentMap = { ...latestMap };
     try {
       for (const clip of localEntries) {
         await saveVoiceClipToCloud(clip.clipId, clip.audioDataUrl);
@@ -591,7 +605,7 @@ export const TeacherVoiceStudio: React.FC<TeacherVoiceStudioProps> = ({
       onVoiceClipsChange(currentMap);
       setFeedback({
         type: 'success',
-        text: `تم نشر جميع تسجيلات الأستاذ ${TEACHER_DISPLAY_NAME} (${localEntries.length}) سحابياً في Firebase لكل الطلاب!`,
+        text: `تم نشر جميع تعديلات الأستاذ ${TEACHER_DISPLAY_NAME} (${localEntries.length}) تلقائياً لكل من يفتح الرابط!`,
       });
     } catch (err) {
       setFeedback({
@@ -609,9 +623,22 @@ export const TeacherVoiceStudio: React.FC<TeacherVoiceStudioProps> = ({
   const recordedCount = VOICE_SLOTS.filter((s) =>
     Boolean(voiceClips[s.id]?.audioDataUrl)
   ).length;
-  const localOnlyCount = VOICE_SLOTS.filter(
-    (s) => voiceClips[s.id]?.source === 'local'
-  ).length;
+  const localOnlyEntries = VOICE_SLOTS.map((s) => voiceClips[s.id]).filter(
+    (c): c is NonNullable<typeof c> => Boolean(c && c.source === 'local')
+  );
+  const localOnlyCount = localOnlyEntries.length;
+  const localOnlySignature = localOnlyEntries
+    .map((c) => `${c.clipId}:${c.audioDataUrl.length}:${c.audioDataUrl.slice(-16)}`)
+    .join('|');
+
+  // Auto-publish all local edits to Firestore the moment the teacher account is verified!
+  useEffect(() => {
+    if (!teacherVerified || localOnlyCount === 0 || syncingAll) return;
+    if (lastAutoSyncSignatureRef.current === localOnlySignature) return;
+    void handleSyncAllLocalToCloud(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [teacherVerified, localOnlyCount, localOnlySignature, syncingAll]);
+
   const nextUnrecordedSlot =
     VOICE_SLOTS.find((s) => !voiceClips[s.id]?.audioDataUrl) ?? null;
 
@@ -771,22 +798,46 @@ export const TeacherVoiceStudio: React.FC<TeacherVoiceStudioProps> = ({
         {teacherVerified && localOnlyCount > 0 && (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
             <p className="text-xs font-bold text-amber-950">
-              لديك ({localOnlyCount}) تسجيل محلي جاهز للنشر السحابي ليسمعه جميع
-              طلابك في كل الهواتف.
+              {syncingAll
+                ? `جارٍ نشر (${localOnlyCount}) تعديل تلقائياً لكل من يفتح الرابط...`
+                : `لديك (${localOnlyCount}) تعديل محلي جاهز للنشر لكل الطلاب.`}
             </p>
             <button
               type="button"
               disabled={syncingAll}
-              onClick={() => void handleSyncAllLocalToCloud()}
+              onClick={() => void handleSyncAllLocalToCloud(false)}
               className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-sky-700 px-4 py-2 text-xs font-extrabold text-white transition hover:bg-sky-800 disabled:opacity-60 whitespace-nowrap"
             >
               <CloudUpload className="h-4 w-4" />
               <span>
                 {syncingAll
-                  ? 'جارٍ النشر السحابي...'
-                  : 'نشر كل التسجيلات للطلاب الآن'}
+                  ? 'جارٍ النشر التلقائي...'
+                  : 'إعادة النشر للجميع الآن'}
               </span>
             </button>
+          </div>
+        )}
+
+        {!teacherVerified && localOnlyCount > 0 && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 border-amber-400 bg-amber-50 px-4 py-3">
+            <p className="text-xs font-extrabold text-amber-950">
+              لديك ({localOnlyCount}) تسجيل محفوظ على هاتفك فقط! سجّل دخولك بـ Google الآن ليُنشر تلقائياً لكل شخص يفتح الرابط.
+            </p>
+            {onRequestTeacherSignIn && (
+              <button
+                type="button"
+                disabled={authLoading}
+                onClick={onRequestTeacherSignIn}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-sky-800 px-4 py-2 text-xs font-extrabold text-white transition hover:bg-sky-900 disabled:opacity-60 whitespace-nowrap"
+              >
+                <LogIn className="h-4 w-4" />
+                <span>
+                  {authLoading
+                    ? 'جارٍ الدخول...'
+                    : 'دخول المعلم ونشر التعديلات'}
+                </span>
+              </button>
+            )}
           </div>
         )}
       </div>

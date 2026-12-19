@@ -158,8 +158,36 @@ export interface CreateLessonPayload {
 }
 
 export async function signInTeacherWithGoogle(): Promise<User> {
-  const result = await signInWithPopup(auth, googleProvider);
-  return result.user;
+  try {
+    const result = await signInWithPopup(auth, googleProvider);
+    return result.user;
+  } catch (error) {
+    const code =
+      typeof error === 'object' && error !== null && 'code' in error
+        ? String((error as { code?: unknown }).code)
+        : '';
+    if (code === 'auth/popup-blocked') {
+      throw new Error(
+        'قام المتصفح بحظر نافذة تسجيل الدخول. اسمح بالنوافذ المنبثقة ثم اضغط مرة أخرى، أو افتح التطبيق في المتصفح (Chrome / Safari).'
+      );
+    }
+    if (code === 'auth/popup-closed-by-user') {
+      throw new Error('تم إغلاق نافذة تسجيل الدخول قبل إتمام الدخول.');
+    }
+    if (code === 'auth/unauthorized-domain') {
+      throw new Error(
+        'هذا النطاق غير مضاف في إعدادات تسجيل الدخول. افتح رابط التطبيق الأساسي لتسجيل الدخول.'
+      );
+    }
+    if (code === 'auth/operation-not-supported-in-this-environment') {
+      throw new Error(
+        'التطبيق المثبّت في هذا الوضع لا يدعم نافذة Google المنبثقة. افتح الرابط في المتصفح، سجّل دخولك مرة واحدة لتنشر الأصوات تلقائياً للجميع.'
+      );
+    }
+    throw error instanceof Error
+      ? error
+      : new Error('تعذر تسجيل الدخول عبر Google.');
+  }
 }
 
 export async function signOutTeacher(): Promise<void> {
@@ -809,14 +837,21 @@ function tryMirrorVoiceClipsToLocalStorage(clips: VoiceClipsMap): void {
 
 function mergeLocalAndCloudVoiceClips(
   localMap: VoiceClipsMap,
-  cloudMap: VoiceClipsMap
+  cloudMap: VoiceClipsMap,
+  isServerConfirmed: boolean
 ): VoiceClipsMap {
   const merged: VoiceClipsMap = { ...cloudMap };
   for (const [key, localClip] of Object.entries(localMap)) {
     const cid = key as VoiceClipId;
     if (!localClip?.audioDataUrl?.startsWith('data:audio/')) continue;
-    // Preserve unsynced local recordings so a stale cloud snapshot never wipes out a freshly recorded clip.
-    if (localClip.source === 'local' || !merged[cid]) {
+    // Always preserve unsynced local recordings until published to Firestore.
+    if (localClip.source === 'local') {
+      merged[cid] = localClip;
+      continue;
+    }
+    // Only keep previously synced cloud clips missing from cloudMap while offline/from cache.
+    // When confirmed by the server, deletions made by the teacher propagate automatically to everyone!
+    if (!isServerConfirmed && !merged[cid]) {
       merged[cid] = localClip;
     }
   }
@@ -885,10 +920,15 @@ export function subscribeVoiceClips(
 ): () => void {
   let cancelled = false;
   let latestCloudMap: VoiceClipsMap = {};
+  let hasServerSnapshot = false;
 
   void hydrateLocalVoiceClips().then((hydrated) => {
     if (cancelled) return;
-    const merged = mergeLocalAndCloudVoiceClips(hydrated, latestCloudMap);
+    const merged = mergeLocalAndCloudVoiceClips(
+      hydrated,
+      latestCloudMap,
+      hasServerSnapshot
+    );
     inMemoryVoiceClips = merged;
     onUpdate({ ...merged });
   });
@@ -902,6 +942,11 @@ export function subscribeVoiceClips(
   const unsub = onSnapshot(
     q,
     (snapshot) => {
+      const fromServer = !snapshot.metadata.fromCache;
+      if (fromServer) {
+        hasServerSnapshot = true;
+      }
+
       const cloudMap: VoiceClipsMap = {};
       const cloudRecords: VoiceClipRecord[] = [];
       snapshot.docs.forEach((d) => {
@@ -922,9 +967,23 @@ export function subscribeVoiceClips(
       latestCloudMap = cloudMap;
 
       const localMap = readLocalVoiceClips();
-      const merged = mergeLocalAndCloudVoiceClips(localMap, cloudMap);
+      const merged = mergeLocalAndCloudVoiceClips(
+        localMap,
+        cloudMap,
+        hasServerSnapshot
+      );
       inMemoryVoiceClips = merged;
       tryMirrorVoiceClipsToLocalStorage(merged);
+
+      // Remove stale cloud clips from IndexedDB when confirmed deleted by server
+      if (fromServer) {
+        for (const [key, localClip] of Object.entries(localMap)) {
+          const cid = key as VoiceClipId;
+          if (localClip?.source === 'cloud' && !cloudMap[cid]) {
+            void deleteVoiceClipFromIDB(cid);
+          }
+        }
+      }
 
       // Persist cloud clips to IndexedDB while preserving any unsynced local recordings
       const recordsToPersist = cloudRecords.filter(
