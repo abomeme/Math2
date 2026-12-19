@@ -12,6 +12,7 @@ import {
   doc,
   getDoc,
   getDocFromServer,
+  getDocsFromServer,
   getFirestore,
   increment,
   initializeFirestore,
@@ -813,8 +814,50 @@ export interface VoiceClipRecord {
 export type VoiceClipsMap = Partial<Record<VoiceClipId, VoiceClipRecord>>;
 
 const LOCAL_VOICE_CLIPS_KEY = 'sudan_math_academy_teacher_voice_clips_v1';
+const PENDING_VOICE_DELETES_KEY =
+  'sudan_math_academy_pending_voice_deletes_v1';
 
 let inMemoryVoiceClips: VoiceClipsMap | null = null;
+
+export function readPendingVoiceDeletes(): VoiceClipId[] {
+  try {
+    const raw = localStorage.getItem(PENDING_VOICE_DELETES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((x): x is VoiceClipId => typeof x === 'string' && x.length > 0);
+  } catch {
+    return [];
+  }
+}
+
+function writePendingVoiceDeletes(list: VoiceClipId[]): void {
+  try {
+    if (list.length === 0) {
+      localStorage.removeItem(PENDING_VOICE_DELETES_KEY);
+    } else {
+      localStorage.setItem(PENDING_VOICE_DELETES_KEY, JSON.stringify(list));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function addPendingVoiceDelete(clipId: VoiceClipId): VoiceClipId[] {
+  const current = readPendingVoiceDeletes();
+  if (current.includes(clipId)) return current;
+  const next = [...current, clipId];
+  writePendingVoiceDeletes(next);
+  return next;
+}
+
+export function removePendingVoiceDelete(clipId: VoiceClipId): VoiceClipId[] {
+  const current = readPendingVoiceDeletes();
+  if (!current.includes(clipId)) return current;
+  const next = current.filter((id) => id !== clipId);
+  writePendingVoiceDeletes(next);
+  return next;
+}
 
 function readRawLocalStorageVoiceClips(): VoiceClipsMap {
   try {
@@ -840,9 +883,20 @@ function mergeLocalAndCloudVoiceClips(
   cloudMap: VoiceClipsMap,
   isServerConfirmed: boolean
 ): VoiceClipsMap {
-  const merged: VoiceClipsMap = { ...cloudMap };
+  const pendingDeletes = new Set(readPendingVoiceDeletes());
+  const merged: VoiceClipsMap = {};
+
+  for (const [key, cloudClip] of Object.entries(cloudMap)) {
+    const cid = key as VoiceClipId;
+    if (pendingDeletes.has(cid)) continue;
+    if (cloudClip) {
+      merged[cid] = cloudClip;
+    }
+  }
+
   for (const [key, localClip] of Object.entries(localMap)) {
     const cid = key as VoiceClipId;
+    if (pendingDeletes.has(cid)) continue;
     if (!localClip?.audioDataUrl?.startsWith('data:audio/')) continue;
     // Always preserve unsynced local recordings until published to Firestore.
     if (localClip.source === 'local') {
@@ -900,6 +954,7 @@ export function saveLocalVoiceClip(
     [clipId]: record,
   };
   inMemoryVoiceClips = next;
+  removePendingVoiceDelete(clipId);
   tryMirrorVoiceClipsToLocalStorage(next);
   void saveVoiceClipToIDB({ ...record, updatedAtMs: Date.now() });
   return { ...next };
@@ -1047,5 +1102,93 @@ export async function deleteVoiceClipFromCloud(
     await deleteDoc(doc(db, 'voiceClips', clipId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export interface PublishVoiceUpdatesResult {
+  uploadedCount: number;
+  deletedCount: number;
+  verifiedCount: number;
+  updatedMap: VoiceClipsMap;
+}
+
+let inFlightPublishPromise: Promise<PublishVoiceUpdatesResult> | null = null;
+
+export async function publishAllVoiceUpdatesToCloud(
+  currentClips: VoiceClipsMap
+): Promise<PublishVoiceUpdatesResult> {
+  if (inFlightPublishPromise) {
+    return inFlightPublishPromise;
+  }
+
+  inFlightPublishPromise = (async () => {
+    const uid = auth.currentUser?.uid;
+    if (!uid || !auth.currentUser?.emailVerified || auth.currentUser.email !== TEACHER_EMAIL) {
+      throw new Error(
+        `يجب تسجيل الدخول بحساب المعلم (${TEACHER_EMAIL}) أولاً لرفع التحديثات لجميع المستخدمين.`
+      );
+    }
+
+    const pendingDeletes = readPendingVoiceDeletes();
+    const pendingDeleteSet = new Set(pendingDeletes);
+
+    // Fetch current server state once to upload only missing/changed clips (protects Firestore write quota)
+    const serverAudioByClipId = new Map<VoiceClipId, string>();
+    const q = query(
+      collection(db, 'voiceClips'),
+      where('clipId', '!=', ''),
+      limit(30)
+    );
+    const serverSnap = await getDocsFromServer(q);
+    serverSnap.docs.forEach((d) => {
+      const data = d.data();
+      const cid = String(data.clipId || d.id) as VoiceClipId;
+      const url = String(data.audioDataUrl || '');
+      if (url.startsWith('data:audio/')) {
+        serverAudioByClipId.set(cid, url);
+      }
+    });
+
+    let updatedMap: VoiceClipsMap = { ...currentClips };
+    let uploadedCount = 0;
+    let deletedCount = 0;
+
+    // 1) Upload all local clips or clips that differ from / are missing on the server
+    for (const clip of Object.values(currentClips)) {
+      if (!clip || !clip.audioDataUrl?.startsWith('data:audio/')) continue;
+      if (pendingDeleteSet.has(clip.clipId)) continue;
+
+      const serverAudio = serverAudioByClipId.get(clip.clipId);
+      const needsUpload = clip.source === 'local' || serverAudio !== clip.audioDataUrl;
+      if (!needsUpload) continue;
+
+      await saveVoiceClipToCloud(clip.clipId, clip.audioDataUrl);
+      updatedMap = saveLocalVoiceClip(clip.clipId, clip.audioDataUrl, 'cloud');
+      serverAudioByClipId.set(clip.clipId, clip.audioDataUrl);
+      uploadedCount += 1;
+    }
+
+    // 2) Propagate pending deletions to Firestore
+    for (const cid of pendingDeletes) {
+      if (serverAudioByClipId.has(cid)) {
+        await deleteVoiceClipFromCloud(cid);
+        serverAudioByClipId.delete(cid);
+        deletedCount += 1;
+      }
+      removePendingVoiceDelete(cid);
+    }
+
+    return {
+      uploadedCount,
+      deletedCount,
+      verifiedCount: serverAudioByClipId.size,
+      updatedMap,
+    };
+  })();
+
+  try {
+    return await inFlightPublishPromise;
+  } finally {
+    inFlightPublishPromise = null;
   }
 }

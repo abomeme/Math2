@@ -222,6 +222,9 @@ export interface KidRewardProfile {
   missionsWon: number;
   primesFound: number;
   avatarId: HeroAvatarId;
+  questionsSolved?: number;
+  examplesSolved?: number;
+  lastParentPraiseMilestone?: number;
 }
 
 const KID_REWARDS_KEY = 'sudan_math_academy_kid_rewards_v1';
@@ -232,6 +235,9 @@ const DEFAULT_KID_REWARDS: KidRewardProfile = {
   missionsWon: 0,
   primesFound: 0,
   avatarId: 'lion',
+  questionsSolved: 0,
+  examplesSolved: 0,
+  lastParentPraiseMilestone: 0,
 };
 
 export function getHeroAvatarById(id: HeroAvatarId): HeroAvatarOption {
@@ -278,6 +284,19 @@ export function loadKidRewards(): KidRewardProfile {
           ? parsed.primesFound
           : 0,
       avatarId: validAvatar,
+      questionsSolved:
+        typeof parsed.questionsSolved === 'number' && parsed.questionsSolved >= 0
+          ? parsed.questionsSolved
+          : 0,
+      examplesSolved:
+        typeof parsed.examplesSolved === 'number' && parsed.examplesSolved >= 0
+          ? parsed.examplesSolved
+          : 0,
+      lastParentPraiseMilestone:
+        typeof parsed.lastParentPraiseMilestone === 'number' &&
+        parsed.lastParentPraiseMilestone >= 0
+          ? parsed.lastParentPraiseMilestone
+          : 0,
     };
   } catch {
     return { ...DEFAULT_KID_REWARDS };

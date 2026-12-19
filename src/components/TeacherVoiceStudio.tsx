@@ -12,8 +12,11 @@ import {
   Volume2,
 } from 'lucide-react';
 import {
+  addPendingVoiceDelete,
   deleteVoiceClipFromCloud,
+  publishAllVoiceUpdatesToCloud,
   removeLocalVoiceClip,
+  removePendingVoiceDelete,
   saveLocalVoiceClip,
   saveVoiceClipToCloud,
   TEACHER_DISPLAY_NAME,
@@ -329,6 +332,7 @@ interface TeacherVoiceStudioProps {
   onVoiceClipsChange: (next: VoiceClipsMap) => void;
   authLoading?: boolean;
   onRequestTeacherSignIn?: () => void;
+  onPendingDeletesChange?: () => void;
 }
 
 export const TeacherVoiceStudio: React.FC<TeacherVoiceStudioProps> = ({
@@ -337,6 +341,7 @@ export const TeacherVoiceStudio: React.FC<TeacherVoiceStudioProps> = ({
   onVoiceClipsChange,
   authLoading = false,
   onRequestTeacherSignIn,
+  onPendingDeletesChange,
 }) => {
   const [recordingClipId, setRecordingClipId] = useState<VoiceClipId | null>(
     null
@@ -566,14 +571,26 @@ export const TeacherVoiceStudio: React.FC<TeacherVoiceStudioProps> = ({
     if (teacherVerified) {
       try {
         await deleteVoiceClipFromCloud(clipId);
+        removePendingVoiceDelete(clipId);
+        setFeedback({
+          type: 'success',
+          text: 'تم حذف التسجيل الصوتي ونشر الحذف لجميع الطلاب.',
+        });
       } catch {
-        // Keep local deletion even if cloud doc did not exist
+        addPendingVoiceDelete(clipId);
+        setFeedback({
+          type: 'success',
+          text: 'تم حذف التسجيل محلياً — اضغط «رفع التحديثات للجميع» لإتمام الحذف عند عودة الاتصال.',
+        });
       }
+    } else {
+      addPendingVoiceDelete(clipId);
+      setFeedback({
+        type: 'success',
+        text: 'تم حذف التسجيل محلياً — اضغط «رفع التحديثات للجميع» بالأعلى ليُحذف عند كل الطلاب.',
+      });
     }
-    setFeedback({
-      type: 'success',
-      text: 'تم حذف التسجيل الصوتي لهذا القسم.',
-    });
+    onPendingDeletesChange?.();
     setBusyClipId(null);
   };
 
@@ -583,7 +600,7 @@ export const TeacherVoiceStudio: React.FC<TeacherVoiceStudioProps> = ({
     const localEntries = VOICE_SLOTS.map((s) => latestMap[s.id]).filter(
       (c): c is NonNullable<typeof c> => Boolean(c && c.source === 'local')
     );
-    if (localEntries.length === 0) return;
+    if (isAuto && localEntries.length === 0) return;
 
     const signature = localEntries
       .map((c) => `${c.clipId}:${c.audioDataUrl.length}:${c.audioDataUrl.slice(-16)}`)
@@ -592,20 +609,16 @@ export const TeacherVoiceStudio: React.FC<TeacherVoiceStudioProps> = ({
 
     setSyncingAll(true);
     if (!isAuto) setFeedback(null);
-    let currentMap = { ...latestMap };
     try {
-      for (const clip of localEntries) {
-        await saveVoiceClipToCloud(clip.clipId, clip.audioDataUrl);
-        currentMap = saveLocalVoiceClip(
-          clip.clipId,
-          clip.audioDataUrl,
-          'cloud'
-        );
-      }
-      onVoiceClipsChange(currentMap);
+      const result = await publishAllVoiceUpdatesToCloud(latestMap);
+      onVoiceClipsChange(result.updatedMap);
+      onPendingDeletesChange?.();
       setFeedback({
         type: 'success',
-        text: `تم نشر جميع تعديلات الأستاذ ${TEACHER_DISPLAY_NAME} (${localEntries.length}) تلقائياً لكل من يفتح الرابط!`,
+        text:
+          result.uploadedCount > 0 || result.deletedCount > 0
+            ? `تم نشر جميع تعديلات الأستاذ ${TEACHER_DISPLAY_NAME} (رفع: ${result.uploadedCount} · حذف: ${result.deletedCount}) لكل من يفتح الرابط!`
+            : `جميع الأصوات (${result.verifiedCount}) منشورة ومحدّثة بالفعل لكل الطلاب!`,
       });
     } catch (err) {
       setFeedback({

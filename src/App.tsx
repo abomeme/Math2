@@ -44,7 +44,13 @@ import {
 } from './utils/studentStorage';
 import { refreshAppCachePreservingStudentData } from './hooks/usePWA';
 import { soundEngine } from './utils/soundEngine';
+import { getCrossedParentPraiseMilestone } from './utils/motivations';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
+import { PWAInstallPromptModal } from './components/PWAInstallPromptModal';
+import {
+  ParentPraiseModal,
+  type ParentPraiseEvent,
+} from './components/ParentPraiseModal';
 import { PrimeFortressLesson } from './components/PrimeFortressLesson';
 
 const StudentDashboard = lazy(() =>
@@ -126,6 +132,8 @@ export default function App() {
 
   const [refreshingCache, setRefreshingCache] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [parentPraiseEvent, setParentPraiseEvent] =
+    useState<ParentPraiseEvent | null>(null);
 
   const showToast = useCallback((text: string) => {
     setToastMsg(text);
@@ -306,6 +314,59 @@ export default function App() {
     [studentProgress]
   );
 
+  const analyticsRef = useRef(analytics);
+  analyticsRef.current = analytics;
+
+  const kidRewardsRef = useRef(kidRewards);
+  kidRewardsRef.current = kidRewards;
+
+  const handleRecordSolvedProgress = useCallback(
+    (opts: { questions?: number; examples?: number }) => {
+      const qDelta = Math.max(0, opts.questions ?? 0);
+      const eDelta = Math.max(0, opts.examples ?? 0);
+      if (qDelta === 0 && eDelta === 0) return;
+
+      const prev = kidRewardsRef.current;
+      const prevQ = prev.questionsSolved ?? 0;
+      const prevE = prev.examplesSolved ?? 0;
+      const lastMilestone = prev.lastParentPraiseMilestone ?? 0;
+
+      const nextQ = prevQ + qDelta;
+      const nextE = prevE + eDelta;
+
+      const crossed = getCrossedParentPraiseMilestone(
+        prevQ,
+        nextQ,
+        lastMilestone
+      );
+
+      const next: KidRewardProfile = {
+        ...prev,
+        questionsSolved: nextQ,
+        examplesSolved: nextE,
+        lastParentPraiseMilestone: crossed ?? lastMilestone,
+      };
+      kidRewardsRef.current = next;
+      saveKidRewards(next);
+      setKidRewards(next);
+
+      if (crossed !== null) {
+        const eventToShow: ParentPraiseEvent = {
+          milestone: crossed,
+          questionsSolved: nextQ,
+          examplesSolved: nextE,
+          stars: next.stars,
+          passedExams: analyticsRef.current.passedExams,
+        };
+        window.setTimeout(() => {
+          setParentPraiseEvent(eventToShow);
+          soundEngine.playExamPass();
+        }, 700);
+      }
+    },
+    []
+  );
+
   const resetMainScroll = useCallback(() => {
     mainScrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
   }, []);
@@ -363,14 +424,14 @@ export default function App() {
             <button
               type="button"
               onClick={goHomeGame}
-              className={`inline-flex h-8 items-center gap-1 rounded-lg px-2 transition hover:text-sky-800 whitespace-nowrap shrink-0 ${
+              className={`inline-flex h-8 items-center gap-1 rounded-lg px-1.5 transition hover:text-sky-800 whitespace-nowrap shrink-0 sm:px-2 ${
                 view.kind === 'prime-fortress'
                   ? 'bg-sky-50 text-sky-900 underline underline-offset-4'
                   : ''
               }`}
             >
               <Castle className="h-3.5 w-3.5 shrink-0" />
-              <span>اللعبة</span>
+              <span className="hidden min-[420px]:inline">اللعبة</span>
             </button>
 
             <button
@@ -380,7 +441,7 @@ export default function App() {
                 setView({ kind: 'student-dashboard' });
                 resetMainScroll();
               }}
-              className={`inline-flex h-8 items-center gap-1 rounded-lg px-2 transition hover:text-sky-800 whitespace-nowrap shrink-0 ${
+              className={`inline-flex h-8 items-center gap-1 rounded-lg px-1.5 transition hover:text-sky-800 whitespace-nowrap shrink-0 sm:px-2 ${
                 view.kind === 'student-dashboard'
                   ? 'bg-sky-50 text-sky-900 underline underline-offset-4'
                   : ''
@@ -404,14 +465,12 @@ export default function App() {
           </nav>
 
           {/* Zone 3: Primary Action + Install */}
-          <div className="flex items-center gap-1.5 shrink-0">
-            <div className="hidden sm:block">
-              <PWAInstallButton compact />
-            </div>
+          <div className="flex items-center gap-1 shrink-0 sm:gap-1.5">
+            <PWAInstallButton compact />
             <button
               type="button"
               onClick={() => setTeacherModalOpen(true)}
-              className="inline-flex h-8 items-center gap-1 rounded-lg bg-sky-800 px-2.5 text-xs font-bold text-white transition hover:bg-sky-900 active:scale-[0.98] sm:h-9 sm:px-3.5 sm:text-sm whitespace-nowrap shrink-0"
+              className="inline-flex h-8 items-center gap-1 rounded-lg bg-sky-800 px-2 text-[11px] font-bold text-white transition hover:bg-sky-900 active:scale-[0.98] sm:h-9 sm:px-3.5 sm:text-sm whitespace-nowrap shrink-0"
             >
               <Mic className="h-3.5 w-3.5 shrink-0" />
               <span>المعلم</span>
@@ -452,6 +511,7 @@ export default function App() {
             }}
             onUpdateStudentName={handleUpdateStudentName}
             onRecordExamResult={handleRecordExamResult}
+            onRecordSolvedProgress={handleRecordSolvedProgress}
           />
         )}
 
@@ -511,6 +571,19 @@ export default function App() {
           />
         </Suspense>
       )}
+
+      <PWAInstallPromptModal disabled={view.kind === 'parent-report'} />
+
+      <ParentPraiseModal
+        event={parentPraiseEvent}
+        studentName={studentProgress.studentName}
+        onClose={() => setParentPraiseEvent(null)}
+        onOpenReport={() => {
+          setParentPraiseEvent(null);
+          setView({ kind: 'parent-report', studentId: myStudentId });
+          resetMainScroll();
+        }}
+      />
 
       <OfflineIndicator />
     </div>

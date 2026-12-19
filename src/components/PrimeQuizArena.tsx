@@ -23,6 +23,7 @@ import {
   type StudentProgressState,
 } from '../utils/studentStorage';
 import { soundEngine } from '../utils/soundEngine';
+import { pickMotivationalMessage } from '../utils/motivations';
 import { RosesConfettiOverlay } from './RosesConfettiOverlay';
 import { RecordedVoiceBadge } from './RecordedVoiceBadge';
 
@@ -33,12 +34,14 @@ interface PrimeQuizArenaProps {
   progress: StudentProgressState;
   voiceClips?: VoiceClipsMap;
   onRecordExamResult: (level: number, score: number) => void;
+  onRecordSolvedProgress?: (opts: { questions?: number; examples?: number }) => void;
 }
 
 export const PrimeQuizArena: React.FC<PrimeQuizArenaProps> = ({
   progress,
   voiceClips = {},
   onRecordExamResult,
+  onRecordSolvedProgress,
 }) => {
   const [activeLevelNum, setActiveLevelNum] = useState<number | null>(null);
   const [questionIdx, setQuestionIdx] = useState(0);
@@ -48,6 +51,7 @@ export const PrimeQuizArena: React.FC<PrimeQuizArenaProps> = ({
   const [showCelebration, setShowCelebration] = useState(false);
   const [showRoyalScreen, setShowRoyalScreen] = useState(false);
   const [crownImgFailed, setCrownImgFailed] = useState(false);
+  const [questionMotivation, setQuestionMotivation] = useState<string>('');
 
   const studentDisplayName = progress.studentName.trim() || 'البطل';
   const overallPercent = useMemo(
@@ -116,11 +120,18 @@ export const PrimeQuizArena: React.FC<PrimeQuizArenaProps> = ({
     const currentQ = activeLevel.questions[questionIdx];
     const isRight = optionIdx === currentQ.correctIndex;
     setSelectedOption(optionIdx);
+    const motivationMsg = pickMotivationalMessage(
+      isRight ? 'quiz_correct' : 'try_again',
+      studentDisplayName
+    );
+    setQuestionMotivation(motivationMsg);
+
     if (isRight) {
       setScore((prev) => prev + 1);
+      onRecordSolvedProgress?.({ questions: 1 });
       const played = soundEngine.playTeacherVoiceOrSpeak(
         voiceClips.praise_correct?.audioDataUrl,
-        `أحسنت يا ${studentDisplayName}! إجابة صحيحة!`,
+        motivationMsg,
         undefined,
         { onError: () => soundEngine.playCorrect() }
       );
@@ -130,7 +141,7 @@ export const PrimeQuizArena: React.FC<PrimeQuizArenaProps> = ({
     } else {
       const played = soundEngine.playTeacherVoiceOrSpeak(
         voiceClips.alarm_wrong?.audioDataUrl,
-        'حاول مرة أخرى يا بطل!',
+        motivationMsg,
         undefined,
         { onError: () => soundEngine.playWrong() }
       );
@@ -146,11 +157,13 @@ export const PrimeQuizArena: React.FC<PrimeQuizArenaProps> = ({
       soundEngine.playClick();
       setQuestionIdx((prev) => prev + 1);
       setSelectedOption(null);
+      setQuestionMotivation('');
     } else {
       // Finished this exam!
       setFinished(true);
       onRecordExamResult(activeLevel.level, score);
       if (score >= 3) {
+        onRecordSolvedProgress?.({ examples: 1 });
         if (activeLevel.level === 20) {
           playRoyalTeacherVoice();
           setShowRoyalScreen(true);
@@ -457,9 +470,10 @@ export const PrimeQuizArena: React.FC<PrimeQuizArenaProps> = ({
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs font-extrabold sm:text-sm">
-                  {isCorrectSelection
-                    ? `إجابة صحيحة وممتازة يا ${studentDisplayName}!`
-                    : 'إجابة غير دقيقة — الشرح:'}
+                  {questionMotivation ||
+                    (isCorrectSelection
+                      ? `إجابة صحيحة وممتازة يا ${studentDisplayName}!`
+                      : `لا بأس يا ${studentDisplayName}! إليك الشرح:`)}
                 </p>
                 <RecordedVoiceBadge
                   compact

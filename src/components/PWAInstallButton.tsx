@@ -17,12 +17,12 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({
       <button
         type="button"
         onClick={() => void install()}
-        className={`inline-flex min-h-[40px] items-center justify-center gap-2 rounded-xl bg-emerald-600 font-semibold text-white transition hover:bg-emerald-700 active:scale-[0.98] whitespace-nowrap shrink-0 ${
-          compact ? 'px-3 py-1.5 text-xs' : 'px-4 py-2 text-sm'
+        className={`inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-lg bg-emerald-600 font-bold text-white transition hover:bg-emerald-700 active:scale-[0.98] whitespace-nowrap shrink-0 ${
+          compact ? 'h-8 px-2 text-[11px] sm:h-9 sm:px-3 sm:text-xs' : 'min-h-[40px] px-4 py-2 text-sm'
         }`}
       >
-        <Download className="h-4 w-4 shrink-0" />
-        <span>تثبيت التطبيق</span>
+        <Download className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+        <span>{compact ? 'تثبيت' : 'تثبيت التطبيق'}</span>
       </button>
     );
   }
@@ -33,12 +33,12 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({
         <button
           type="button"
           onClick={() => setShowIOSGuide(true)}
-          className={`inline-flex min-h-[40px] items-center justify-center gap-2 rounded-xl border border-sky-200 bg-sky-50 font-semibold text-sky-800 transition hover:bg-sky-100 whitespace-nowrap shrink-0 ${
-            compact ? 'px-3 py-1.5 text-xs' : 'px-4 py-2 text-sm'
+          className={`inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 font-bold text-sky-800 transition hover:bg-sky-100 whitespace-nowrap shrink-0 ${
+            compact ? 'h-8 px-2 text-[11px] sm:h-9 sm:px-3 sm:text-xs' : 'min-h-[40px] px-4 py-2 text-sm'
           }`}
         >
-          <Download className="h-4 w-4 shrink-0" />
-          <span>تثبيت على آيفون</span>
+          <Download className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+          <span>{compact ? 'تثبيت' : 'تثبيت على آيفون'}</span>
         </button>
 
         {showIOSGuide && (

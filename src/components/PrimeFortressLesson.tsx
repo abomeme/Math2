@@ -31,6 +31,7 @@ interface PrimeFortressLessonProps {
   onOpenVoiceStudio: () => void;
   onUpdateStudentName: (name: string) => void;
   onRecordExamResult: (level: number, score: number) => void;
+  onRecordSolvedProgress?: (opts: { questions?: number; examples?: number }) => void;
   onBack?: () => void;
 }
 
@@ -99,6 +100,7 @@ export const PrimeFortressLesson: React.FC<PrimeFortressLessonProps> = ({
   onOpenVoiceStudio,
   onUpdateStudentName,
   onRecordExamResult,
+  onRecordSolvedProgress,
   onBack,
 }) => {
   const [activeTab, setActiveTab] = useState<LessonTab>('story');
@@ -305,6 +307,7 @@ export const PrimeFortressLesson: React.FC<PrimeFortressLessonProps> = ({
             onUpdateKidRewards={onUpdateKidRewards}
             voiceClips={voiceClips}
             onOpenVoiceStudio={onOpenVoiceStudio}
+            onRecordSolvedProgress={onRecordSolvedProgress}
           />
         </div>
       )}
@@ -426,6 +429,7 @@ export const PrimeFortressLesson: React.FC<PrimeFortressLessonProps> = ({
             progress={progress}
             voiceClips={voiceClips}
             onRecordExamResult={onRecordExamResult}
+            onRecordSolvedProgress={onRecordSolvedProgress}
           />
         </div>
       )}

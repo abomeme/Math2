@@ -22,9 +22,9 @@ export default defineConfig(() => {
         manifest: {
           id: '/',
           name: 'تعلم الاعداد الاولية',
-          short_name: 'الأعداد الأولية',
+          short_name: 'تعلم الأولية',
           description:
-            'لعبة تعليمية تفاعلية لتعلم الأعداد الأولية أمام الحراس الأربعة بدون إنترنت.',
+            'لعبة تعليمية خفيفة لتعلم الأعداد الأولية أمام الحراس الأربعة بدون إنترنت.',
           dir: 'rtl',
           lang: 'ar',
           theme_color: '#1E3A5F',
@@ -54,10 +54,32 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          globPatterns: ['**/*.{js,css,html,ico,png,jpg,svg,woff,woff2}'],
-          globIgnores: ['**/assets/aistudio/**'],
-          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+          globPatterns: [
+            '**/*.{js,css,html,svg,woff,woff2}',
+            'pwa-*.png',
+            'apple-touch-icon.png',
+          ],
+          globIgnores: [
+            '**/assets/aistudio/**',
+            '**/favicon.ico',
+            '**/assets/images/**',
+          ],
+          maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
           runtimeCaching: [
+            {
+              urlPattern: /\.(?:png|jpg|jpeg|webp|svg)$/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'game-images-cache',
+                expiration: {
+                  maxEntries: 30,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',

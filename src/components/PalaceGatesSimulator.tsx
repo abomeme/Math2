@@ -30,6 +30,7 @@ import {
   type VoiceClipsMap,
 } from '../firebase';
 import { soundEngine } from '../utils/soundEngine';
+import { pickMotivationalMessage } from '../utils/motivations';
 import {
   getHeroAvatarById,
   type KidRewardProfile,
@@ -623,6 +624,7 @@ interface PalaceGatesSimulatorProps {
   studentName?: string;
   kidRewards?: KidRewardProfile;
   onUpdateKidRewards?: (updater: (prev: KidRewardProfile) => KidRewardProfile) => void;
+  onRecordSolvedProgress?: (opts: { questions?: number; examples?: number }) => void;
   voiceClips: VoiceClipsMap;
   onOpenVoiceStudio: () => void;
 }
@@ -632,6 +634,7 @@ export const PalaceGatesSimulator: React.FC<PalaceGatesSimulatorProps> = ({
   studentName,
   kidRewards,
   onUpdateKidRewards,
+  onRecordSolvedProgress,
   voiceClips,
   onOpenVoiceStudio,
 }) => {
@@ -1155,6 +1158,7 @@ export const PalaceGatesSimulator: React.FC<PalaceGatesSimulatorProps> = ({
       setCorrectStreak(nextStreak);
       const stepStars = nextStreak >= 3 ? 10 : 5;
       awardKidStars(stepStars, { nextCombo: nextStreak });
+      onRecordSolvedProgress?.({ questions: 1 });
       if (playMode === 'adventure') {
         setMissionStarsEarned((s) => s + stepStars);
       }
@@ -1172,7 +1176,7 @@ export const PalaceGatesSimulator: React.FC<PalaceGatesSimulatorProps> = ({
         ? 'الآن: أولي أم غير أولي؟'
         : `← بوابة (${nextGate?.gate})`;
 
-      const praiseTitle = `✓ أحسنت يا ${displayName}!`;
+      const praiseTitle = pickMotivationalMessage('gate_correct', displayName);
       setStageFeedback({
         type: 'correct',
         title: praiseTitle,
@@ -1253,10 +1257,14 @@ export const PalaceGatesSimulator: React.FC<PalaceGatesSimulatorProps> = ({
         });
       }
 
+      const retryEncouragement = pickMotivationalMessage(
+        'try_again',
+        displayName
+      );
       setStageFeedback({
         type: 'alarm',
         title: currentGate.wrongFeedbackTitle,
-        detail: currentGate.reason,
+        detail: retryEncouragement,
         spokenDetail: currentGate.wrongFeedbackSpoken,
       });
 
@@ -1298,10 +1306,16 @@ export const PalaceGatesSimulator: React.FC<PalaceGatesSimulatorProps> = ({
         foundPrime: plan.isPrime,
         wonMission: isLastAdventureRound,
       });
+      onRecordSolvedProgress?.({ questions: 1, examples: 1 });
 
       if (playMode === 'adventure') {
         setMissionStarsEarned((s) => s + totalEarned);
       }
+
+      const finalMotivation = pickMotivationalMessage(
+        plan.isPrime ? 'prime_found' : 'composite_caught',
+        displayName
+      );
 
       if (isLastAdventureRound) {
         setMissionStatus('won');
@@ -1319,13 +1333,13 @@ export const PalaceGatesSimulator: React.FC<PalaceGatesSimulatorProps> = ({
         }
       } else if (plan.isPrime) {
         setConfettiActive(true);
-        triggerFloatingReward(`👑 عدد أولي! +${roundBonus} ⭐`);
+        triggerFloatingReward(`${finalMotivation} +${roundBonus} ⭐`);
         const played = speakVerdict(plan);
         if (!played) {
           soundEngine.playDetectorPrime();
         }
       } else {
-        triggerFloatingReward(`✓ أحسنت! +${roundBonus} ⭐`);
+        triggerFloatingReward(`${finalMotivation} +${roundBonus} ⭐`);
         const played = speakVerdict(plan);
         if (!played) {
           soundEngine.playStarCollect();
@@ -1776,7 +1790,7 @@ export const PalaceGatesSimulator: React.FC<PalaceGatesSimulatorProps> = ({
         {floatingReward && (
           <div
             key={floatingReward.id}
-            className="kid-float-score pointer-events-none absolute top-4 left-1/2 z-40 -translate-x-1/2 rounded-2xl border-2 border-amber-300 bg-amber-100/95 px-4 py-1.5 text-sm font-black text-amber-950 shadow-lg whitespace-nowrap sm:text-base"
+            className="kid-float-score pointer-events-none absolute top-3 left-1/2 z-40 max-w-[92%] -translate-x-1/2 rounded-2xl border-2 border-amber-300 bg-amber-100/95 px-4 py-1.5 text-center text-xs font-black leading-snug text-amber-950 shadow-lg sm:text-sm"
           >
             {floatingReward.text}
           </div>
