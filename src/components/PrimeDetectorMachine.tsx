@@ -10,6 +10,7 @@ import {
 import type { VoiceClipsMap } from '../firebase';
 import {
   analyzeNumberWithGuards,
+  getSpecialNumberNotice,
   type PrimeAnalysisResult,
 } from '../utils/primeAnalyzer';
 import { soundEngine } from '../utils/soundEngine';
@@ -23,6 +24,10 @@ const TEACHER_GUARD_PHOTO = '/assets/teacher-guard-avatar.jpg';
 const QUICK_EXAMPLES = [
   { label: '1', hint: 'حالة خاصة' },
   { label: '2', hint: 'البطل الزوجي' },
+  { label: '3', hint: 'حارس خاص' },
+  { label: '4', hint: 'غير أولي' },
+  { label: '5', hint: 'حارس خاص' },
+  { label: '7', hint: 'حارس خاص' },
   { label: '17', hint: 'أولي' },
   { label: '49', hint: 'الحارس 7' },
   { label: '91', hint: 'خدعة 7' },
@@ -81,6 +86,24 @@ export const PrimeDetectorMachine: React.FC<PrimeDetectorMachineProps> = ({
         voiceClips.verdict_prime?.audioDataUrl
       );
     }
+    if (analysis.input === 3) {
+      return (
+        voiceClips.secret_3?.audioDataUrl ??
+        voiceClips.verdict_prime?.audioDataUrl
+      );
+    }
+    if (analysis.input === 5) {
+      return (
+        voiceClips.secret_5?.audioDataUrl ??
+        voiceClips.verdict_prime?.audioDataUrl
+      );
+    }
+    if (analysis.input === 7) {
+      return (
+        voiceClips.secret_7?.audioDataUrl ??
+        voiceClips.verdict_prime?.audioDataUrl
+      );
+    }
     if (analysis.classification === 'prime') {
       return (
         voiceClips.verdict_prime?.audioDataUrl ??
@@ -94,11 +117,9 @@ export const PrimeDetectorMachine: React.FC<PrimeDetectorMachineProps> = ({
   };
 
   const getResultFallbackText = (analysis: PrimeAnalysisResult): string => {
-    if (analysis.input === 1) {
-      return 'انتبه يا بطل! هذا الرقم واحد يُصنّف غير أولي، والشرط أن العدد الأولي يجب أن يكون له قاسمان مختلفان فقط هما الواحد ونفسه، أما الرقم واحد فله قاسم واحد فقط هو نفسه، لذلك يُصنّف غير أولي ولا يدخل قصر الأعداد الأولية.';
-    }
-    if (analysis.input === 2) {
-      return 'أحسنت يا بطل! الرقم اثنان هو الرقم الزوجي الوحيد الذي يكون أولياً، لأن له قاسمين مختلفين فقط هما الواحد والاثنان، لذلك يدخل قصر الأعداد الأولية!';
+    const special = getSpecialNumberNotice(analysis.input);
+    if (special) {
+      return special.spokenText;
     }
     return `${analysis.headline}. ${analysis.explanation}`;
   };
@@ -146,12 +167,16 @@ export const PrimeDetectorMachine: React.FC<PrimeDetectorMachineProps> = ({
     }
   };
 
+  const specialNotice = getSpecialNumberNotice(result.input);
+
   const verdictStyles =
     result.classification === 'prime'
       ? {
-          box: 'border-emerald-300 bg-emerald-50/90 text-emerald-950',
+          box: specialNotice
+            ? 'border-amber-400 bg-emerald-50/95 text-emerald-950 ring-2 ring-amber-300/60'
+            : 'border-emerald-300 bg-emerald-50/90 text-emerald-950',
           icon: <ShieldCheck className="h-7 w-7 shrink-0 text-emerald-600" />,
-          label: 'نتيجة الفحص: عدد أولي',
+          label: specialNotice ? specialNotice.badge : 'نتيجة الفحص: عدد أولي',
         }
       : result.classification === 'composite'
         ? {
@@ -162,7 +187,7 @@ export const PrimeDetectorMachine: React.FC<PrimeDetectorMachineProps> = ({
         : {
             box: 'border-amber-300 bg-amber-50/90 text-amber-950',
             icon: <AlertTriangle className="h-7 w-7 shrink-0 text-amber-600" />,
-            label: 'نتيجة الفحص: يُصنّف غير أولي',
+            label: specialNotice ? specialNotice.badge : 'نتيجة الفحص: يُصنّف غير أولي',
           };
 
   return (
@@ -215,11 +240,11 @@ export const PrimeDetectorMachine: React.FC<PrimeDetectorMachineProps> = ({
                   window.clearTimeout(autoTimerRef.current);
                   autoTimerRef.current = null;
                 }
-                if (nextNum === 1 || nextNum === 2) {
+                if (nextNum !== null && nextNum >= 0 && nextNum <= 9999) {
                   autoTimerRef.current = window.setTimeout(() => {
                     autoTimerRef.current = null;
                     runAnalysis(nextNum);
-                  }, 900);
+                  }, 1050);
                 }
               }}
               onSubmitNumber={runAnalysis}

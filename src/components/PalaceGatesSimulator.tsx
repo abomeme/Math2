@@ -42,6 +42,10 @@ import {
 import { RosesConfettiOverlay } from './RosesConfettiOverlay';
 import { RecordedVoiceBadge } from './RecordedVoiceBadge';
 import { TOTAL_VOICE_SLOTS } from './TeacherVoiceStudio';
+import {
+  getSpecialNumberNotice,
+  isPrimeNumber,
+} from '../utils/primeAnalyzer';
 
 const CASTLE_IMG =
   '/src/assets/images/prime_fortress_castle_1797004547427.jpg';
@@ -83,6 +87,8 @@ interface GateEvaluation {
 interface SimulationPlan {
   num: number;
   specialNeither: boolean;
+  specialGuardHero?: boolean;
+  specialBadge?: string;
   gates: GateEvaluation[];
   caughtAtGateIndex: number | null;
   extraDivisor: number | null;
@@ -167,14 +173,17 @@ const GUARD_SECRETS: Record<
 
 const QUICK_TEST_NUMBERS = [
   { value: 17, label: '17', tag: 'أولي' },
+  { value: 1, label: '1', tag: 'حالة خاصة' },
+  { value: 2, label: '2', tag: 'بطل' },
+  { value: 3, label: '3', tag: 'بطل' },
   { value: 4, label: '4', tag: 'بوابة 2' },
-  { value: 111, label: '111', tag: 'بوابة 3' },
+  { value: 5, label: '5', tag: 'بطل' },
+  { value: 7, label: '7', tag: 'بطل' },
   { value: 25, label: '25', tag: 'بوابة 5' },
   { value: 49, label: '49', tag: 'بوابة 7' },
   { value: 91, label: '91', tag: 'خدعة 7' },
+  { value: 111, label: '111', tag: 'بوابة 3' },
   { value: 2001, label: '2001', tag: 'آلاف' },
-  { value: 2, label: '2', tag: 'البطل' },
-  { value: 1, label: '1', tag: 'حالة خاصة' },
 ];
 
 const PRACTICE_POOL = [
@@ -282,8 +291,42 @@ function gateToDemoClipId(gate: GateNumber): VoiceClipId {
   }
 }
 
+function getVerdictClipUrl(
+  targetPlan: SimulationPlan,
+  clips: VoiceClipsMap
+): string | undefined {
+  if (targetPlan.num === 1) {
+    return (
+      clips.special_one?.audioDataUrl ?? clips.verdict_composite?.audioDataUrl
+    );
+  }
+  if (targetPlan.num === 2) {
+    return (
+      clips.special_two?.audioDataUrl ?? clips.verdict_prime?.audioDataUrl
+    );
+  }
+  if (targetPlan.num === 3) {
+    return clips.secret_3?.audioDataUrl ?? clips.verdict_prime?.audioDataUrl;
+  }
+  if (targetPlan.num === 5) {
+    return clips.secret_5?.audioDataUrl ?? clips.verdict_prime?.audioDataUrl;
+  }
+  if (targetPlan.num === 7) {
+    return clips.secret_7?.audioDataUrl ?? clips.verdict_prime?.audioDataUrl;
+  }
+  if (targetPlan.specialNeither || !targetPlan.isPrime) {
+    return (
+      clips.verdict_composite?.audioDataUrl ?? clips.alarm_wrong?.audioDataUrl
+    );
+  }
+  return (
+    clips.verdict_prime?.audioDataUrl ?? clips.praise_correct?.audioDataUrl
+  );
+}
+
 function buildSimulationPlan(rawNum: number): SimulationPlan {
   const n = Math.floor(rawNum);
+  const specialNotice = getSpecialNumberNotice(n);
   const makeSpecialGate = (
     gate: GateNumber,
     stepNumber: number
@@ -312,6 +355,7 @@ function buildSimulationPlan(rawNum: number): SimulationPlan {
     return {
       num: n,
       specialNeither: true,
+      specialBadge: specialNotice?.badge ?? (isOne ? 'حالة خاصة جداً (1)' : 'حالة خاصة (0)'),
       gates: [
         makeSpecialGate(2, 1),
         makeSpecialGate(3, 2),
@@ -320,18 +364,28 @@ function buildSimulationPlan(rawNum: number): SimulationPlan {
       ],
       caughtAtGateIndex: null,
       extraDivisor: null,
-      isPrime: false,
-      verdictTitle: isOne ? 'الرقم (1) غير أولي!' : 'الرقم (0) غير أولي!',
-      verdictDetail: isOne
-        ? 'الرقم (1) في خانة الآحاد يُصنّف غير أولي.'
-        : 'الرقم (0) يُصنّف غير أولي.',
-      conditionTitle: isOne ? 'لماذا (1) غير أولي؟' : 'لماذا (0) غير أولي؟',
-      conditionText: isOne
-        ? 'الشرط: الأولي له قاسمان مختلفان (1 ونفسه)، و (1) له قاسم واحد فقط.'
-        : 'الشرط: الأولي أكبر من 1 وله قاسمان فقط.',
-      spokenVerdict: isOne
-        ? 'انتبه يا بطل! هذا الرقم واحد يُصنّف غير أولي، والشرط أن العدد الأولي يجب أن يكون له قاسمان مختلفان فقط هما الواحد ونفسه، أما الرقم واحد فله قاسم واحد فقط هو نفسه، لذلك يُصنّف غير أولي ولا يدخل قصر الأعداد الأولية.'
-        : 'الرقم صفر يُصنّف غير أولي ولا يدخل قصر الأعداد الأولية.',
+      isPrime: isPrimeNumber(n),
+      verdictTitle:
+        specialNotice?.title ??
+        (isOne ? 'الرقم (1) غير أولي!' : 'الرقم (0) غير أولي!'),
+      verdictDetail:
+        specialNotice?.detail ??
+        (isOne
+          ? 'الرقم (1) يُصنّف غير أولي لأن له قاسماً واحداً فقط.'
+          : 'الرقم (0) يُصنّف غير أولي.'),
+      conditionTitle:
+        specialNotice?.conditionTitle ??
+        (isOne ? 'لماذا (1) حالة خاصة؟' : 'لماذا (0) حالة خاصة؟'),
+      conditionText:
+        specialNotice?.conditionText ??
+        (isOne
+          ? 'الشرط: الأولي له قاسمان مختلفان (1 ونفسه)، و (1) له قاسم واحد فقط.'
+          : 'الشرط: الأولي أكبر من 1 وله قاسمان فقط.'),
+      spokenVerdict:
+        specialNotice?.spokenText ??
+        (isOne
+          ? 'انتبه يا بطل! هذا الرقم واحد يُصنّف غير أولي، والشرط أن العدد الأولي يجب أن يكون له قاسمان مختلفان فقط هما الواحد ونفسه، أما الرقم واحد فله قاسم واحد فقط هو نفسه، لذلك يُصنّف غير أولي ولا يدخل قصر الأعداد الأولية.'
+          : 'الرقم صفر يُصنّف غير أولي ولا يدخل قصر الأعداد الأولية.'),
     };
   }
 
@@ -592,30 +646,34 @@ function buildSimulationPlan(rawNum: number): SimulationPlan {
     };
   }
 
+  if (specialNotice && specialNotice.isPrime) {
+    return {
+      num: n,
+      specialNeither: false,
+      specialGuardHero: true,
+      specialBadge: specialNotice.badge,
+      gates,
+      caughtAtGateIndex: null,
+      extraDivisor: null,
+      isPrime: isPrimeNumber(n),
+      verdictTitle: specialNotice.title,
+      verdictDetail: specialNotice.detail,
+      conditionTitle: specialNotice.conditionTitle,
+      conditionText: specialNotice.conditionText,
+      spokenVerdict: specialNotice.spokenText,
+    };
+  }
+
   return {
     num: n,
     specialNeither: false,
     gates,
     caughtAtGateIndex: null,
     extraDivisor: null,
-    isPrime: true,
-    verdictTitle:
-      n === 2
-        ? 'الرقم (2) أولي — الزوجي الوحيد!'
-        : `مبروك! (${n}) عدد أولي`,
-    verdictDetail:
-      n === 2
-        ? 'هو الرقم الزوجي الوحيد الذي يدخل قصر الأعداد الأولية!'
-        : `هرب من الحراس (2، 3، 5، 7) ودخل القصر!`,
-    conditionTitle: n === 2 ? 'الشرط:' : undefined,
-    conditionText:
-      n === 2
-        ? 'له قاسمان فقط (1 و 2)، وهو الزوجي الوحيد الأولي.'
-        : undefined,
-    spokenVerdict:
-      n === 2
-        ? 'أحسنت يا بطل! الرقم اثنان هو الرقم الزوجي الوحيد الذي يكون أولياً، لأن له قاسمين مختلفين فقط هما الواحد والاثنان، لذلك يدخل قصر الأعداد الأولية!'
-        : `مبروك يا بطل! هرب العدد ${n} من الحراس الأربعة ودخل قصر الأعداد الأولية، فهو عدد أولي!`,
+    isPrime: isPrimeNumber(n),
+    verdictTitle: `مبروك! (${n}) عدد أولي`,
+    verdictDetail: `هرب من الحراس (2، 3، 5، 7) ودخل القصر!`,
+    spokenVerdict: `مبروك يا بطل! هرب العدد ${n} من الحراس الأربعة ودخل قصر الأعداد الأولية، فهو عدد أولي!`,
   };
 }
 
@@ -652,6 +710,9 @@ export const PalaceGatesSimulator: React.FC<PalaceGatesSimulatorProps> = ({
   const [inputSyncToken, setInputSyncToken] = useState<number>(0);
   const [inputError, setInputError] = useState<string>('');
   const [testedNumber, setTestedNumber] = useState<number>(17);
+  const [pendingInputNumber, setPendingInputNumber] = useState<number | null>(
+    null
+  );
 
   // Single-stage sequential game state:
   // stageIndex: 0 = Gate 2, 1 = Gate 3, 2 = Gate 5, 3 = Gate 7, 4 = Final Palace Verdict
@@ -802,39 +863,12 @@ export const PalaceGatesSimulator: React.FC<PalaceGatesSimulatorProps> = ({
   }, []);
 
   const speakVerdict = useCallback((targetPlan: SimulationPlan): boolean => {
-    const latestClips = voiceClipsRef.current;
     const fallbackTone = targetPlan.isPrime
       ? () => soundEngine.playDetectorPrime()
       : () => soundEngine.playDetectorCaught();
 
-    if (targetPlan.num === 1) {
-      return soundEngine.playTeacherVoiceOrSpeak(
-        latestClips.special_one?.audioDataUrl ??
-          latestClips.verdict_composite?.audioDataUrl,
-        targetPlan.spokenVerdict,
-        undefined,
-        { onError: fallbackTone }
-      );
-    }
-    if (targetPlan.num === 2) {
-      return soundEngine.playTeacherVoiceOrSpeak(
-        latestClips.special_two?.audioDataUrl ??
-          latestClips.verdict_prime?.audioDataUrl,
-        targetPlan.spokenVerdict,
-        undefined,
-        { onError: fallbackTone }
-      );
-    }
-    const clipId: VoiceClipId =
-      targetPlan.specialNeither || !targetPlan.isPrime
-        ? 'verdict_composite'
-        : 'verdict_prime';
-    const fallbackClipUrl =
-      targetPlan.specialNeither || !targetPlan.isPrime
-        ? latestClips.alarm_wrong?.audioDataUrl
-        : latestClips.praise_correct?.audioDataUrl;
     return soundEngine.playTeacherVoiceOrSpeak(
-      latestClips[clipId]?.audioDataUrl ?? fallbackClipUrl,
+      getVerdictClipUrl(targetPlan, voiceClipsRef.current),
       targetPlan.spokenVerdict,
       undefined,
       { onError: fallbackTone }
@@ -861,8 +895,10 @@ export const PalaceGatesSimulator: React.FC<PalaceGatesSimulatorProps> = ({
       cancelDemoMode();
       soundEngine.stopSpeaking();
       const nextPlan = buildSimulationPlan(num);
+      const specialNotice = getSpecialNumberNotice(num);
 
       setTestedNumber(num);
+      setPendingInputNumber(null);
       setInputSyncToken((t) => t + 1);
       setInputError('');
       setSelectedChoice(null);
@@ -871,37 +907,26 @@ export const PalaceGatesSimulator: React.FC<PalaceGatesSimulatorProps> = ({
       setFinalVerdictChoice(null);
       setFinalVerdictHint(null);
 
-      if (num <= 1) {
+      // Show special explanatory card immediately for 0, 1, 2, 3, 5, and 7
+      if (specialNotice) {
         setFinalVerdictSolved(true);
         setStageIndex(4);
-        const played = shouldSpeak
-          ? soundEngine.playTeacherVoiceOrSpeak(
-              num === 1
-                ? (voiceClips.special_one?.audioDataUrl ??
-                    voiceClips.verdict_composite?.audioDataUrl)
-                : voiceClips.verdict_composite?.audioDataUrl,
-              nextPlan.spokenVerdict
-            )
-          : false;
-        if (!played) {
-          soundEngine.playDetectorCaught();
+        if (nextPlan.isPrime) {
+          setConfettiActive(true);
         }
-        return;
-      }
-
-      if (num === 2) {
-        setFinalVerdictSolved(true);
-        setStageIndex(4);
-        setConfettiActive(true);
+        const fallbackTone = nextPlan.isPrime
+          ? () => soundEngine.playDetectorPrime()
+          : () => soundEngine.playDetectorCaught();
         const played = shouldSpeak
           ? soundEngine.playTeacherVoiceOrSpeak(
-              voiceClips.special_two?.audioDataUrl ??
-                voiceClips.verdict_prime?.audioDataUrl,
-              nextPlan.spokenVerdict
+              getVerdictClipUrl(nextPlan, voiceClipsRef.current),
+              nextPlan.spokenVerdict,
+              undefined,
+              { onError: fallbackTone }
             )
           : false;
         if (!played) {
-          soundEngine.playDetectorPrime();
+          fallbackTone();
         }
         return;
       }
@@ -915,19 +940,20 @@ export const PalaceGatesSimulator: React.FC<PalaceGatesSimulatorProps> = ({
         const clipId = gateToQuestionClipId(g.gate);
         const secretClipId = gateToSecretClipId(g.gate);
         soundEngine.playTeacherVoiceOrSpeak(
-          voiceClips[clipId]?.audioDataUrl ??
-            voiceClips[secretClipId]?.audioDataUrl,
+          voiceClipsRef.current[clipId]?.audioDataUrl ??
+            voiceClipsRef.current[secretClipId]?.audioDataUrl,
           g.spokenQuestion
         );
       }
     },
-    [cancelDemoMode, voiceClips]
+    [cancelDemoMode]
   );
 
   const startAdventureMission = useCallback(() => {
     const newMission = buildAdventureMission();
     setPlayMode('adventure');
     setMobileKeypadOpen(false);
+    setPendingInputNumber(null);
     setMissionNumbers(newMission);
     setMissionRoundIndex(0);
     setMissionHearts(3);
@@ -963,6 +989,7 @@ export const PalaceGatesSimulator: React.FC<PalaceGatesSimulatorProps> = ({
       setIsDemoMode(true);
       setDemoCompleted(false);
       setTestedNumber(demoNum);
+      setPendingInputNumber(null);
       setInputSyncToken((t) => t + 1);
       setInputError('');
       setSelectedChoice(null);
@@ -1138,11 +1165,20 @@ export const PalaceGatesSimulator: React.FC<PalaceGatesSimulatorProps> = ({
       setInputError('يرجى تكوين عدد صحيح من خانات الآحاد والعشرات والمئات والآلاف.');
       return;
     }
+    setPendingInputNumber(null);
     setMobileKeypadOpen(false);
     startNumberGame(num, true);
   };
 
   const handleCheckChoice = (choice: 'yes' | 'no') => {
+    if (
+      playMode === 'explore' &&
+      pendingInputNumber !== null &&
+      pendingInputNumber !== testedNumber
+    ) {
+      startNumberGame(pendingInputNumber, true);
+      return;
+    }
     if (stageIndex < 0 || stageIndex > 3 || plan.specialNeither) return;
     if (stageFeedback?.type === 'correct') return; // already advancing automatically!
 
@@ -1213,7 +1249,11 @@ export const PalaceGatesSimulator: React.FC<PalaceGatesSimulatorProps> = ({
               const askFinalSpeech =
                 plan.caughtAtGateIndex !== null
                   ? `الآن قرارك الأخير يا ${displayName}! لقد أمسك به الحارس ${plan.gates[plan.caughtAtGateIndex].gate}. بناءً على ذلك، هل العدد ${plan.num} عدد أولي أم غير أولي؟`
-                  : `الآن قرارك الأخير يا ${displayName}! لقد اجتاز العدد ${plan.num} جميع الحراس الأربعة بنجاح. بناءً على ذلك، هل العدد ${plan.num} عدد أولي أم غير أولي؟`;
+                  : plan.extraDivisor !== null
+                    ? `الآن قرارك الأخير يا ${displayName}! اجتاز العدد ${plan.num} الحراس الأربعة لكنه يقبل القسمة على ${plan.extraDivisor}. هل العدد ${plan.num} أولي أم غير أولي؟`
+                    : plan.specialGuardHero
+                      ? `الآن قرارك الأخير يا ${displayName}! العدد ${plan.num} استثناء مميز لأنه أحد الحراس الأربعة. هل هو أولي أم غير أولي؟`
+                      : `الآن قرارك الأخير يا ${displayName}! لقد اجتاز العدد ${plan.num} جميع الحراس الأربعة بنجاح. بناءً على ذلك، هل العدد ${plan.num} عدد أولي أم غير أولي؟`;
               const playedFinalQ = soundEngine.playTeacherVoiceOrSpeak(
                 voiceClipsRef.current.final_question?.audioDataUrl ??
                   voiceClipsRef.current.demo_outro?.audioDataUrl,
@@ -1282,6 +1322,14 @@ export const PalaceGatesSimulator: React.FC<PalaceGatesSimulatorProps> = ({
   };
 
   const handleFinalVerdictChoice = (choice: 'prime' | 'composite') => {
+    if (
+      playMode === 'explore' &&
+      pendingInputNumber !== null &&
+      pendingInputNumber !== testedNumber
+    ) {
+      startNumberGame(pendingInputNumber, true);
+      return;
+    }
     if (finalVerdictSolved) return;
     setFinalVerdictChoice(choice);
     const isCorrect =
@@ -1534,11 +1582,20 @@ export const PalaceGatesSimulator: React.FC<PalaceGatesSimulatorProps> = ({
                   window.clearTimeout(specialAutoTimerRef.current);
                   specialAutoTimerRef.current = null;
                 }
-                if (nextNumber === 1 || nextNumber === 2) {
+                if (
+                  nextNumber !== null &&
+                  Number.isSafeInteger(nextNumber) &&
+                  nextNumber >= 0 &&
+                  nextNumber <= 9999 &&
+                  nextNumber !== testedNumber
+                ) {
+                  setPendingInputNumber(nextNumber);
                   specialAutoTimerRef.current = window.setTimeout(() => {
                     specialAutoTimerRef.current = null;
                     startNumberGame(nextNumber, true);
-                  }, 900);
+                  }, 950);
+                } else {
+                  setPendingInputNumber(null);
                 }
               }}
               onSubmitNumber={handlePlaceValueSubmit}
@@ -1561,6 +1618,25 @@ export const PalaceGatesSimulator: React.FC<PalaceGatesSimulatorProps> = ({
                 </button>
               }
             />
+
+            {/* Pending number sync notice so students never answer against a stale number */}
+            {pendingInputNumber !== null &&
+              pendingInputNumber !== testedNumber && (
+                <div className="mt-1 flex items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-black text-amber-950">
+                  <span className="truncate">
+                    جارٍ تحديث الاختبار للرقم الجديد ({pendingInputNumber}) بدل (
+                    {testedNumber})...
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => startNumberGame(pendingInputNumber, true)}
+                    className="inline-flex h-6 shrink-0 items-center gap-1 rounded-lg bg-amber-600 px-2 text-[11px] font-black text-white transition hover:bg-amber-700 active:scale-95 whitespace-nowrap"
+                  >
+                    <Play className="h-3 w-3 fill-current" />
+                    <span>اختبر {pendingInputNumber}</span>
+                  </button>
+                </div>
+              )}
 
             {/* Quick-Try Single-Line Strip (Toggleable via "أمثلة" to preserve zero-scroll height!) */}
             {mobileKeypadOpen && (
@@ -1723,14 +1799,23 @@ export const PalaceGatesSimulator: React.FC<PalaceGatesSimulatorProps> = ({
       <div className="shrink-0 border-b border-stone-300/80 bg-[#FAF6EB] px-2 py-1 sm:px-3.5">
         <div className="flex items-center justify-between gap-0.5 sm:gap-1.5">
           {plan.gates.map((g, idx) => {
-            const isPast = stageIndex > idx && !plan.specialNeither;
+            const heroIdx = plan.gates.findIndex(
+              (gateItem) => gateItem.outcome === 'hero'
+            );
+            const isPast =
+              stageIndex > idx &&
+              !plan.specialNeither &&
+              !(heroIdx !== -1 && idx > heroIdx);
             const isCurrent = stageIndex === idx && !plan.specialNeither;
             const wasCaughtHere = isPast && plan.caughtAtGateIndex === idx;
-            const wasHeroHere = isPast && g.outcome === 'hero';
+            const wasHeroHere =
+              (isPast || (stageIndex === 4 && plan.specialGuardHero)) &&
+              g.outcome === 'hero';
             const wasSkipped =
               stageIndex === 4 &&
-              plan.caughtAtGateIndex !== null &&
-              idx > plan.caughtAtGateIndex;
+              ((plan.caughtAtGateIndex !== null &&
+                idx > plan.caughtAtGateIndex) ||
+                (heroIdx !== -1 && idx > heroIdx));
 
             return (
               <React.Fragment key={g.gate}>
@@ -1983,7 +2068,16 @@ export const PalaceGatesSimulator: React.FC<PalaceGatesSimulatorProps> = ({
                         <Check className="h-4 w-4 stroke-[3] sm:h-5 sm:w-5" />
                       )}
                     </span>
-                    <span>نعم</span>
+                    <span className="flex flex-col items-start leading-tight">
+                      <span>نعم</span>
+                      <span className="text-[10px] font-bold opacity-80 sm:text-xs">
+                        {activeGate.outcome === 'hero'
+                          ? 'يدخل القصر'
+                          : activeGate.gate === 5
+                            ? 'آحاده 0 أو 5'
+                            : `يقبل ÷ ${activeGate.gate}`}
+                      </span>
+                    </span>
                   </button>
 
                   <button
@@ -2020,7 +2114,16 @@ export const PalaceGatesSimulator: React.FC<PalaceGatesSimulatorProps> = ({
                         <Check className="h-4 w-4 stroke-[3] sm:h-5 sm:w-5" />
                       )}
                     </span>
-                    <span>لا</span>
+                    <span className="flex flex-col items-start leading-tight">
+                      <span>لا</span>
+                      <span className="text-[10px] font-bold opacity-80 sm:text-xs">
+                        {activeGate.outcome === 'hero'
+                          ? 'لا يدخل'
+                          : activeGate.gate === 5
+                            ? 'ليس 0 أو 5'
+                            : `لا يقبل ÷ ${activeGate.gate}`}
+                      </span>
+                    </span>
                   </button>
                 </div>
 
@@ -2155,10 +2258,15 @@ export const PalaceGatesSimulator: React.FC<PalaceGatesSimulatorProps> = ({
                     {/* Compact Checked Gates Row */}
                     <div className="flex flex-wrap gap-1">
                       {plan.gates.map((g, idx) => {
+                        const heroIdx = plan.gates.findIndex(
+                          (gateItem) => gateItem.outcome === 'hero'
+                        );
                         const isCaught = plan.caughtAtGateIndex === idx;
+                        const isHero = g.outcome === 'hero';
                         const isSkipped =
-                          plan.caughtAtGateIndex !== null &&
-                          idx > plan.caughtAtGateIndex;
+                          (plan.caughtAtGateIndex !== null &&
+                            idx > plan.caughtAtGateIndex) ||
+                          (heroIdx !== -1 && idx > heroIdx);
                         if (isSkipped) return null;
                         return (
                           <span
@@ -2166,16 +2274,24 @@ export const PalaceGatesSimulator: React.FC<PalaceGatesSimulatorProps> = ({
                             className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-extrabold ${
                               isCaught
                                 ? 'border-rose-300 bg-rose-50 text-rose-900'
-                                : 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                                : isHero
+                                  ? 'border-amber-400 bg-amber-100 text-amber-950'
+                                  : 'border-emerald-300 bg-emerald-50 text-emerald-900'
                             }`}
                           >
                             {isCaught ? (
                               <Hand className="h-3 w-3 shrink-0" />
+                            ) : isHero ? (
+                              <Sparkles className="h-3 w-3 shrink-0 text-amber-700" />
                             ) : (
                               <Check className="h-3 w-3 shrink-0 stroke-[3]" />
                             )}
                             <span>
-                              {isCaught ? `أمسكه (${g.gate})` : `اجتاز (${g.gate})`}
+                              {isCaught
+                                ? `أمسكه (${g.gate})`
+                                : isHero
+                                  ? `استثناء (${g.gate})`
+                                  : `اجتاز (${g.gate})`}
                             </span>
                           </span>
                         );
@@ -2275,6 +2391,19 @@ export const PalaceGatesSimulator: React.FC<PalaceGatesSimulatorProps> = ({
                         </span>
                       </div>
                       <div className="min-w-0">
+                        {plan.specialBadge &&
+                          (plan.specialNeither || plan.specialGuardHero) && (
+                            <span
+                              className={`mb-1 inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-black ${
+                                plan.specialGuardHero
+                                  ? 'border-amber-400 bg-amber-100 text-amber-950'
+                                  : 'border-amber-500 bg-amber-200/80 text-amber-950'
+                              }`}
+                            >
+                              <Sparkles className="h-3 w-3 shrink-0 text-amber-700" />
+                              <span>{plan.specialBadge}</span>
+                            </span>
+                          )}
                         <h3 className="text-base font-black leading-tight sm:text-2xl">
                           {plan.verdictTitle}
                         </h3>
@@ -2287,9 +2416,11 @@ export const PalaceGatesSimulator: React.FC<PalaceGatesSimulatorProps> = ({
                     {plan.conditionText && (
                       <div
                         className={`rounded-xl border-2 px-2.5 py-1.5 text-xs font-black sm:text-sm ${
-                          plan.isPrime
-                            ? 'border-emerald-300 bg-white/90 text-emerald-950'
-                            : 'border-amber-400 bg-white/95 text-amber-950'
+                          plan.specialGuardHero
+                            ? 'border-amber-300 bg-amber-50/90 text-amber-950'
+                            : plan.isPrime
+                              ? 'border-emerald-300 bg-white/90 text-emerald-950'
+                              : 'border-amber-400 bg-white/95 text-amber-950'
                         }`}
                       >
                         {plan.conditionTitle && (
@@ -2350,19 +2481,7 @@ export const PalaceGatesSimulator: React.FC<PalaceGatesSimulatorProps> = ({
                               ? 'amber'
                               : 'alarm'
                         }
-                        audioDataUrl={
-                          plan.num === 1
-                            ? (voiceClips.special_one?.audioDataUrl ??
-                                voiceClips.verdict_composite?.audioDataUrl)
-                            : plan.num === 2
-                              ? (voiceClips.special_two?.audioDataUrl ??
-                                  voiceClips.verdict_prime?.audioDataUrl)
-                              : plan.specialNeither || !plan.isPrime
-                                ? (voiceClips.verdict_composite?.audioDataUrl ??
-                                    voiceClips.alarm_wrong?.audioDataUrl)
-                                : (voiceClips.verdict_prime?.audioDataUrl ??
-                                    voiceClips.praise_correct?.audioDataUrl)
-                        }
+                        audioDataUrl={getVerdictClipUrl(plan, voiceClips)}
                         fallbackText={plan.spokenVerdict}
                         onFallbackSound={() =>
                           plan.isPrime

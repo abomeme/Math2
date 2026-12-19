@@ -36,51 +36,156 @@ export function normalizeArabicDigits(raw: string): string {
     .join('');
 }
 
+export interface SpecialNumberNotice {
+  badge: string;
+  title: string;
+  detail: string;
+  conditionTitle: string;
+  conditionText: string;
+  spokenText: string;
+  isPrime: boolean;
+  isNeither: boolean;
+}
+
+export function isPrimeNumber(rawNum: number): boolean {
+  const n = Math.floor(rawNum);
+  if (!Number.isFinite(n) || n < 2) return false;
+  if (n === 2) return true;
+  if (n % 2 === 0) return false;
+  const limit = Math.floor(Math.sqrt(n));
+  for (let d = 3; d <= limit; d += 2) {
+    if (n % d === 0) return false;
+  }
+  return true;
+}
+
+export function getSpecialNumberNotice(rawNum: number): SpecialNumberNotice | null {
+  const n = Math.floor(rawNum);
+  switch (n) {
+    case 0:
+      return {
+        badge: 'حالة خاصة · الرقم (0)',
+        title: 'الرقم (0) يُصنّف غير أولي!',
+        detail: 'الصفر لا يدخل قصر الأعداد الأولية ولا يُختبر أمام الحراس.',
+        conditionTitle: 'لماذا يختل الشرط مع (0)؟',
+        conditionText:
+          'العدد الأولي يجب أن يكون أكبر من (1) وله قاسمان مختلفان فقط، أما الصفر فيقبل القسمة على جميع الأعداد الموجبة.',
+        spokenText:
+          'حالة خاصة! الرقم صفر يُصنّف غير أولي ولا يدخل قصر الأعداد الأولية، لأن العدد الأولي يجب أن يكون أكبر من واحد وله قاسمان مختلفان فقط.',
+        isPrime: false,
+        isNeither: true,
+      };
+    case 1:
+      return {
+        badge: 'حالة خاصة · الرقم (1)',
+        title: 'الرقم (1) يُصنّف غير أولي!',
+        detail: 'يهرب من الحراس الأربعة لكنه لا يدخل قصر الأعداد الأولية.',
+        conditionTitle: 'لماذا يختل الشرط مع (1)؟',
+        conditionText:
+          'رغم أن (1) لا يقبل القسمة على (2 أو 3 أو 5 أو 7)، فإن العدد الأولي يجب أن يكون له قاسمان مختلفان (1 ونفسه)، أما (1) فله قاسم واحد فقط هو (1)!',
+        spokenText:
+          'انتبه يا بطل! حالة خاصة مهمة: الرقم واحد يُصنّف غير أولي، والشرط أن العدد الأولي يجب أن يكون له قاسمان مختلفان فقط هما الواحد ونفسه، أما الرقم واحد فله قاسم واحد فقط هو نفسه، لذلك يُصنّف غير أولي ولا يدخل قصر الأعداد الأولية.',
+        isPrime: false,
+        isNeither: true,
+      };
+    case 2:
+      return {
+        badge: 'حالة خاصة · الحارس البطل (2)',
+        title: 'الرقم (2) أولي — الزوجي الوحيد!',
+        detail: 'هو الرقم الزوجي الوحيد في العالم الذي يدخل قصر الأعداد الأولية!',
+        conditionTitle: 'لماذا يختل شرط الحارس (2) هنا؟',
+        conditionText:
+          'قاعدة الحارس (2) تمسك كل عدد زوجي، لكن (2) نفسه استثناء لأن قواسمه هما (1 و 2 فقط) وليس له أي قاسم ثالث!',
+        spokenText:
+          'حالة خاصة ومهمة يا بطل! الرقم اثنان هو الرقم الزوجي الوحيد الذي يكون أولياً، صحيح أن آحاده زوجي وتختل معه قاعدة الحارس اثنان، لكن قواسمه هما الواحد والاثنان فقط، لذلك يدخل قصر الأعداد الأولية!',
+        isPrime: true,
+        isNeither: false,
+      };
+    case 3:
+      return {
+        badge: 'حالة خاصة · الحارس البطل (3)',
+        title: 'الرقم (3) أولي — الحارس الثالث نفسه!',
+        detail: 'هو أصغر عدد أولي فردي ويدخل قصر الأعداد الأولية فوراً!',
+        conditionTitle: 'لماذا يختل شرط الحارس (3) هنا؟',
+        conditionText:
+          'قاعدة الحارس (3) تمسك كل عدد مجموع أرقامه يقبل ÷ 3، لكن (3) نفسه استثناء لأن قواسمه هما (1 و 3 فقط) وليس له أي قاسم ثالث!',
+        spokenText:
+          'حالة خاصة ومهمة يا بطل! الرقم ثلاثة يقبل القسمة على نفسه فقط ومجموع أرقامه ثلاثة، فتختل معه قاعدة الحارس ثلاثة المعتادة، لأنه الحارس البطل نفسه وله قاسمان فقط هما الواحد والثلاثة، إذن هو عدد أولي ويدخل القصر!',
+        isPrime: true,
+        isNeither: false,
+      };
+    case 5:
+      return {
+        badge: 'حالة خاصة · الحارس البطل (5)',
+        title: 'الرقم (5) أولي — الحارس الخامس نفسه!',
+        detail: 'يدخل قصر الأعداد الأولية وهو أحد الحراس الأربعة الأبطال!',
+        conditionTitle: 'لماذا يختل شرط الحارس (5) هنا؟',
+        conditionText:
+          'قاعدة الحارس (5) تمسك كل عدد آحاده (0 أو 5)، لكن (5) نفسه استثناء لأن قواسمه هما (1 و 5 فقط) وليس له أي قاسم ثالث!',
+        spokenText:
+          'حالة خاصة ومهمة يا بطل! الرقم خمسة آحاده خمسة فتختل معه قاعدة الحارس خمسة المعتادة، لكنه الحارس البطل نفسه وله قاسمان فقط هما الواحد والخمسة، إذن هو عدد أولي ويدخل القصر!',
+        isPrime: true,
+        isNeither: false,
+      };
+    case 7:
+      return {
+        badge: 'حالة خاصة · الحارس البطل (7)',
+        title: 'الرقم (7) أولي — الحارس السابع نفسه!',
+        detail: 'يدخل قصر الأعداد الأولية وهو الحارس الرابع البطل!',
+        conditionTitle: 'لماذا يختل شرط الحارس (7) هنا؟',
+        conditionText:
+          'قاعدة الحارس (7) تمسك كل مضاعف للسبعة (14، 21، 49، 77، 91...)، لكن (7) نفسه استثناء لأن قواسمه هما (1 و 7 فقط)!',
+        spokenText:
+          'حالة خاصة ومهمة يا بطل! الرقم سبعة من مضاعفات السبعة فتختل معه قاعدة الحارس سبعة المعتادة، لكنه الحارس الرابع البطل نفسه وله قاسمان فقط هما الواحد والسبعة، إذن هو عدد أولي ويدخل القصر!',
+        isPrime: true,
+        isNeither: false,
+      };
+    default:
+      return null;
+  }
+}
+
 export function analyzeNumberWithGuards(num: number): PrimeAnalysisResult {
   const n = Math.floor(num);
+  const specialNotice = getSpecialNumberNotice(n);
 
   // Special case: 0 or 1
   if (n <= 1) {
     return {
       input: n,
       classification: 'neither',
-      headline:
-        n === 1
-          ? 'الرقم (1) يُصنّف غير أولي!'
-          : 'الرقم (0) يُصنّف غير أولي!',
+      headline: specialNotice?.title ?? `الرقم (${n}) يُصنّف غير أولي!`,
       explanation:
-        n === 1
-          ? 'الرقم (1) في خانة الآحاد يُصنّف غير أولي ولا يدخل قصر الأعداد الأولية.'
-          : 'الصفر يقبل القسمة على كل الأعداد ولا يدخل قصر الأعداد الأولية.',
-      conditionText:
-        n === 1
-          ? 'الشرط: العدد الأولي يجب أن يمتلك قاسمين مختلفين بالضبط (الواحد الصحيح ونفسه)، أما الرقم (1) فله قاسم واحد فقط هو (1)، لذلك لم يحقق الشرط ويُصنّف غير أولي.'
-          : 'الشرط: العدد الأولي يجب أن يكون أكبر من 1 وله قاسمان مختلفان فقط.',
+        specialNotice?.detail ??
+        'العدد أصغر من 2 ولا يدخل قصر الأعداد الأولية.',
+      conditionText: specialNotice
+        ? `${specialNotice.conditionTitle} ${specialNotice.conditionText}`
+        : undefined,
       caughtByGuard: null,
       steps: [
         {
           guardNumber: 2,
           guardTitle: 'الحارس (2)',
           status: 'skipped',
-          detail: 'العدد أصغر من 2 ولا ينطبق عليه اختبار النادي.',
+          detail: 'العدد أصغر من 2 ولا ينطبق عليه اختبار الحارس.',
         },
         {
           guardNumber: 5,
           guardTitle: 'الحارس (5)',
           status: 'skipped',
-          detail: 'العدد أصغر من 2 ولا ينطبق عليه اختبار النادي.',
+          detail: 'العدد أصغر من 2 ولا ينطبق عليه اختبار الحارس.',
         },
         {
           guardNumber: 3,
           guardTitle: 'الحارس (3)',
           status: 'skipped',
-          detail: 'العدد أصغر من 2 ولا ينطبق عليه اختبار النادي.',
+          detail: 'العدد أصغر من 2 ولا ينطبق عليه اختبار الحارس.',
         },
         {
           guardNumber: 7,
           guardTitle: 'الحارس (7)',
           status: 'skipped',
-          detail: 'العدد أصغر من 2 ولا ينطبق عليه اختبار النادي.',
+          detail: 'العدد أصغر من 2 ولا ينطبق عليه اختبار الحارس.',
         },
       ],
     };
@@ -102,7 +207,7 @@ export function analyzeNumberWithGuards(num: number): PrimeAnalysisResult {
       guardTitle: 'الحارس (2) — الأعداد الزوجية',
       status: 'hero',
       detail:
-        'هذا هو البطل (2) نفسه! هو العدد الوحيد في العالم الذي يجمع بين كونه زوجياً وأولياً في نفس الوقت.',
+        'استثناء خاص: هذا هو البطل (2) نفسه! تختل معه قاعدة الزوجي لأن قواسمه (1 و 2) فقط.',
     });
   } else if (n % 2 === 0) {
     caughtBy = 2;
@@ -135,7 +240,8 @@ export function analyzeNumberWithGuards(num: number): PrimeAnalysisResult {
       guardNumber: 5,
       guardTitle: 'الحارس (5) — الآحاد 5 أو 0',
       status: 'hero',
-      detail: 'العدد 5 هو الحارس البطل نفسه، وهو عضو أصيل في نادي الأعداد الأولية!',
+      detail:
+        'استثناء خاص: العدد 5 هو الحارس البطل نفسه! تختل معه قاعدة الآحاد (5) لأن قواسمه (1 و 5) فقط.',
     });
   } else if (n % 5 === 0) {
     caughtBy = 5;
@@ -168,7 +274,8 @@ export function analyzeNumberWithGuards(num: number): PrimeAnalysisResult {
       guardNumber: 3,
       guardTitle: 'الحارس (3) — مجموع الأرقام',
       status: 'hero',
-      detail: 'العدد 3 هو الحارس البطل نفسه، وهو أصغر عدد أولي فردي!',
+      detail:
+        'استثناء خاص: العدد 3 هو الحارس البطل نفسه! تختل معه قاعدة مجموع الأرقام لأن قواسمه (1 و 3) فقط.',
     });
   } else if (n % 3 === 0) {
     caughtBy = 3;
@@ -201,7 +308,8 @@ export function analyzeNumberWithGuards(num: number): PrimeAnalysisResult {
       guardNumber: 7,
       guardTitle: 'الحارس (7) — مضاعفات السبعة',
       status: 'hero',
-      detail: 'العدد 7 هو الحارس الرابع البطل، وهو عدد أولي أصيل في القلعة!',
+      detail:
+        'استثناء خاص: العدد 7 هو الحارس الرابع البطل! تختل معه قاعدة مضاعفات 7 لأن قواسمه (1 و 7) فقط.',
     });
   } else if (n % 7 === 0) {
     caughtBy = 7;
@@ -238,11 +346,13 @@ export function analyzeNumberWithGuards(num: number): PrimeAnalysisResult {
 
   // Mathematical verification for numbers >= 121 (e.g., 121 = 11×11, 143 = 11×13)
   let extraDivisor: number | null = null;
-  const limit = Math.floor(Math.sqrt(n));
-  for (let d = 11; d <= limit; d += 2) {
-    if (n % d === 0) {
-      extraDivisor = d;
-      break;
+  if (!isPrimeNumber(n)) {
+    const limit = Math.floor(Math.sqrt(n));
+    for (let d = 11; d <= limit; d += 2) {
+      if (n % d === 0) {
+        extraDivisor = d;
+        break;
+      }
     }
   }
 
@@ -258,19 +368,17 @@ export function analyzeNumberWithGuards(num: number): PrimeAnalysisResult {
     };
   }
 
-  // Prime number!
-  if (n === 2) {
+  // Special hero prime guard numbers: 2, 3, 5, 7
+  if (specialNotice && specialNotice.isPrime) {
     return {
       input: n,
       classification: 'prime',
-      headline: 'الرقم (2) أولي — هذا الرقم الزوجي الوحيد الذي يكون أولياً!',
-      explanation:
-        'الرقم (2) في خانة الآحاد هو الرقم الزوجي الوحيد الذي يكون أولياً ويدخل قصر الأعداد الأولية!',
-      conditionText:
-        'الشرط: الرقم (2) له قاسمان مختلفان فقط هما (1 و 2)، أما كل الأعداد الزوجية الأكبر منه فتقبل القسمة على 2 ولها أكثر من قاسمين.',
+      headline: specialNotice.title,
+      explanation: specialNotice.detail,
+      conditionText: `${specialNotice.conditionTitle} ${specialNotice.conditionText}`,
       caughtByGuard: null,
       steps,
-      isEvenPrimeHero: true,
+      isEvenPrimeHero: n === 2,
     };
   }
 
