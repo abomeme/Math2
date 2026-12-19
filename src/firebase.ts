@@ -28,6 +28,12 @@ import {
   type Timestamp,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
+import {
+  deleteVoiceClipFromIDB,
+  readAllVoiceClipsFromIDB,
+  saveVoiceClipsBatchToIDB,
+  saveVoiceClipToIDB,
+} from './utils/voiceClipStorage';
 
 const app = initializeApp(firebaseConfig);
 
@@ -780,7 +786,9 @@ export type VoiceClipsMap = Partial<Record<VoiceClipId, VoiceClipRecord>>;
 
 const LOCAL_VOICE_CLIPS_KEY = 'sudan_math_academy_teacher_voice_clips_v1';
 
-export function readLocalVoiceClips(): VoiceClipsMap {
+let inMemoryVoiceClips: VoiceClipsMap | null = null;
+
+function readRawLocalStorageVoiceClips(): VoiceClipsMap {
   try {
     const raw = localStorage.getItem(LOCAL_VOICE_CLIPS_KEY);
     if (!raw) return {};
@@ -791,77 +799,154 @@ export function readLocalVoiceClips(): VoiceClipsMap {
   }
 }
 
+function tryMirrorVoiceClipsToLocalStorage(clips: VoiceClipsMap): void {
+  try {
+    localStorage.setItem(LOCAL_VOICE_CLIPS_KEY, JSON.stringify(clips));
+  } catch {
+    // Expected when total recordings exceed ~5MB localStorage quota; IndexedDB + in-memory keep everything safely.
+  }
+}
+
+function mergeLocalAndCloudVoiceClips(
+  localMap: VoiceClipsMap,
+  cloudMap: VoiceClipsMap
+): VoiceClipsMap {
+  const merged: VoiceClipsMap = { ...cloudMap };
+  for (const [key, localClip] of Object.entries(localMap)) {
+    const cid = key as VoiceClipId;
+    if (!localClip?.audioDataUrl?.startsWith('data:audio/')) continue;
+    // Preserve unsynced local recordings so a stale cloud snapshot never wipes out a freshly recorded clip.
+    if (localClip.source === 'local' || !merged[cid]) {
+      merged[cid] = localClip;
+    }
+  }
+  return merged;
+}
+
+export function readLocalVoiceClips(): VoiceClipsMap {
+  if (inMemoryVoiceClips !== null) {
+    return { ...inMemoryVoiceClips };
+  }
+  const initial = readRawLocalStorageVoiceClips();
+  inMemoryVoiceClips = initial;
+  return { ...initial };
+}
+
+export async function hydrateLocalVoiceClips(): Promise<VoiceClipsMap> {
+  const fromLocalStorage = readLocalVoiceClips();
+  const fromIdb = await readAllVoiceClipsFromIDB();
+  const merged: VoiceClipsMap = { ...fromLocalStorage };
+  for (const [key, idbClip] of Object.entries(fromIdb)) {
+    const cid = key as VoiceClipId;
+    if (!idbClip?.audioDataUrl?.startsWith('data:audio/')) continue;
+    const existing = merged[cid];
+    if (!existing || idbClip.source === 'local' || existing.source !== 'local') {
+      merged[cid] = idbClip;
+    }
+  }
+  inMemoryVoiceClips = merged;
+  return { ...merged };
+}
+
 export function saveLocalVoiceClip(
   clipId: VoiceClipId,
   audioDataUrl: string,
   source: 'cloud' | 'local' = 'local'
 ): VoiceClipsMap {
   const current = readLocalVoiceClips();
+  const record: VoiceClipRecord = {
+    clipId,
+    teacherName: TEACHER_DISPLAY_NAME,
+    audioDataUrl,
+    source,
+  };
   const next: VoiceClipsMap = {
     ...current,
-    [clipId]: {
-      clipId,
-      teacherName: TEACHER_DISPLAY_NAME,
-      audioDataUrl,
-      source,
-    },
+    [clipId]: record,
   };
-  try {
-    localStorage.setItem(LOCAL_VOICE_CLIPS_KEY, JSON.stringify(next));
-  } catch {
-    // ignore storage quota errors
-  }
-  return next;
+  inMemoryVoiceClips = next;
+  tryMirrorVoiceClipsToLocalStorage(next);
+  void saveVoiceClipToIDB({ ...record, updatedAtMs: Date.now() });
+  return { ...next };
 }
 
 export function removeLocalVoiceClip(clipId: VoiceClipId): VoiceClipsMap {
   const current = readLocalVoiceClips();
   const next: VoiceClipsMap = { ...current };
   delete next[clipId];
-  try {
-    localStorage.setItem(LOCAL_VOICE_CLIPS_KEY, JSON.stringify(next));
-  } catch {
-    // ignore
-  }
-  return next;
+  inMemoryVoiceClips = next;
+  tryMirrorVoiceClipsToLocalStorage(next);
+  void deleteVoiceClipFromIDB(clipId);
+  return { ...next };
 }
 
 export function subscribeVoiceClips(
   onUpdate: (clips: VoiceClipsMap) => void
 ): () => void {
+  let cancelled = false;
+  let latestCloudMap: VoiceClipsMap = {};
+
+  void hydrateLocalVoiceClips().then((hydrated) => {
+    if (cancelled) return;
+    const merged = mergeLocalAndCloudVoiceClips(hydrated, latestCloudMap);
+    inMemoryVoiceClips = merged;
+    onUpdate({ ...merged });
+  });
+
   const path = 'voiceClips';
-  const q = query(collection(db, path), limit(30));
-  return onSnapshot(
+  const q = query(
+    collection(db, path),
+    where('clipId', '!=', ''),
+    limit(30)
+  );
+  const unsub = onSnapshot(
     q,
     (snapshot) => {
       const cloudMap: VoiceClipsMap = {};
+      const cloudRecords: VoiceClipRecord[] = [];
       snapshot.docs.forEach((d) => {
         const data = d.data();
         const cid = String(data.clipId || d.id) as VoiceClipId;
         const url = String(data.audioDataUrl || '');
         if (url.startsWith('data:audio/')) {
-          cloudMap[cid] = {
+          const rec: VoiceClipRecord = {
             clipId: cid,
             teacherName: String(data.teacherName || TEACHER_DISPLAY_NAME),
             audioDataUrl: url,
             source: 'cloud',
           };
+          cloudMap[cid] = rec;
+          cloudRecords.push(rec);
         }
       });
-      // Merge with local clips (cloud takes priority when synced, local fills unsynced drafts)
+      latestCloudMap = cloudMap;
+
       const localMap = readLocalVoiceClips();
-      const merged: VoiceClipsMap = { ...localMap, ...cloudMap };
-      try {
-        localStorage.setItem(LOCAL_VOICE_CLIPS_KEY, JSON.stringify(merged));
-      } catch {
-        // ignore quota errors
+      const merged = mergeLocalAndCloudVoiceClips(localMap, cloudMap);
+      inMemoryVoiceClips = merged;
+      tryMirrorVoiceClipsToLocalStorage(merged);
+
+      // Persist cloud clips to IndexedDB while preserving any unsynced local recordings
+      const recordsToPersist = cloudRecords.filter(
+        (rec) => merged[rec.clipId]?.source === 'cloud'
+      );
+      if (recordsToPersist.length > 0) {
+        void saveVoiceClipsBatchToIDB(
+          recordsToPersist.map((r) => ({ ...r, updatedAtMs: Date.now() }))
+        );
       }
-      onUpdate(merged);
+
+      onUpdate({ ...merged });
     },
     (error) => {
       console.warn('Voice clips listener warning:', error.message);
     }
   );
+
+  return () => {
+    cancelled = true;
+    unsub();
+  };
 }
 
 export async function saveVoiceClipToCloud(

@@ -6,7 +6,6 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sparkles,
-  Volume2,
 } from 'lucide-react';
 import type { VoiceClipsMap } from '../firebase';
 import {
@@ -15,6 +14,7 @@ import {
 } from '../utils/primeAnalyzer';
 import { soundEngine } from '../utils/soundEngine';
 import { PlaceValueNumberInput } from './PlaceValueNumberInput';
+import { RecordedVoiceBadge } from './RecordedVoiceBadge';
 
 const CRYSTAL_MACHINE_IMG =
   '/src/assets/images/crystal_detector_machine_1797004539453.jpg';
@@ -68,32 +68,55 @@ export const PrimeDetectorMachine: React.FC<PrimeDetectorMachineProps> = ({
     };
   }, []);
 
-  const speakAnalysisResult = (analysis: PrimeAnalysisResult): boolean => {
+  const getResultClipUrl = (analysis: PrimeAnalysisResult): string | undefined => {
     if (analysis.input === 1) {
-      return soundEngine.playTeacherVoiceOrSpeak(
+      return (
         voiceClips.special_one?.audioDataUrl ??
-          voiceClips.verdict_composite?.audioDataUrl,
-        'انتبه يا بطل! هذا الرقم واحد يُصنّف غير أولي، والشرط أن العدد الأولي يجب أن يكون له قاسمان مختلفان فقط هما الواحد ونفسه، أما الرقم واحد فله قاسم واحد فقط هو نفسه، لذلك يُصنّف غير أولي ولا يدخل قصر الأعداد الأولية.'
+        voiceClips.verdict_composite?.audioDataUrl
       );
     }
     if (analysis.input === 2) {
-      return soundEngine.playTeacherVoiceOrSpeak(
+      return (
         voiceClips.special_two?.audioDataUrl ??
-          voiceClips.verdict_prime?.audioDataUrl,
-        'أحسنت يا بطل! الرقم اثنان هو الرقم الزوجي الوحيد الذي يكون أولياً، لأن له قاسمين مختلفين فقط هما الواحد والاثنان، لذلك يدخل قصر الأعداد الأولية!'
+        voiceClips.verdict_prime?.audioDataUrl
       );
     }
     if (analysis.classification === 'prime') {
-      return soundEngine.playTeacherVoiceOrSpeak(
+      return (
         voiceClips.verdict_prime?.audioDataUrl ??
-          voiceClips.praise_correct?.audioDataUrl,
-        `${analysis.headline}. ${analysis.explanation}`
+        voiceClips.praise_correct?.audioDataUrl
       );
     }
-    return soundEngine.playTeacherVoiceOrSpeak(
+    return (
       voiceClips.verdict_composite?.audioDataUrl ??
-        voiceClips.alarm_wrong?.audioDataUrl,
-      `${analysis.headline}. ${analysis.explanation}`
+      voiceClips.alarm_wrong?.audioDataUrl
+    );
+  };
+
+  const getResultFallbackText = (analysis: PrimeAnalysisResult): string => {
+    if (analysis.input === 1) {
+      return 'انتبه يا بطل! هذا الرقم واحد يُصنّف غير أولي، والشرط أن العدد الأولي يجب أن يكون له قاسمان مختلفان فقط هما الواحد ونفسه، أما الرقم واحد فله قاسم واحد فقط هو نفسه، لذلك يُصنّف غير أولي ولا يدخل قصر الأعداد الأولية.';
+    }
+    if (analysis.input === 2) {
+      return 'أحسنت يا بطل! الرقم اثنان هو الرقم الزوجي الوحيد الذي يكون أولياً، لأن له قاسمين مختلفين فقط هما الواحد والاثنان، لذلك يدخل قصر الأعداد الأولية!';
+    }
+    return `${analysis.headline}. ${analysis.explanation}`;
+  };
+
+  const playResultFallbackTone = (analysis: PrimeAnalysisResult) => {
+    if (analysis.classification === 'prime') {
+      soundEngine.playDetectorPrime();
+    } else {
+      soundEngine.playDetectorCaught();
+    }
+  };
+
+  const speakAnalysisResult = (analysis: PrimeAnalysisResult): boolean => {
+    return soundEngine.playTeacherVoiceOrSpeak(
+      getResultClipUrl(analysis),
+      getResultFallbackText(analysis),
+      undefined,
+      { onError: () => playResultFallbackTone(analysis) }
     );
   };
 
@@ -237,14 +260,20 @@ export const PrimeDetectorMachine: React.FC<PrimeDetectorMachineProps> = ({
                   <p className="text-xs font-bold opacity-80">
                     {verdictStyles.label}
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => speakAnalysisResult(result)}
-                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-current/20 bg-white/80 px-2.5 text-xs font-extrabold transition hover:bg-white whitespace-nowrap"
-                  >
-                    <Volume2 className="h-3.5 w-3.5" />
-                    <span>اسمع بصوت أ. مجتبى</span>
-                  </button>
+                  <RecordedVoiceBadge
+                    compact
+                    showAvatar
+                    tone={
+                      result.classification === 'prime'
+                        ? 'praise'
+                        : result.classification === 'composite'
+                          ? 'alarm'
+                          : 'amber'
+                    }
+                    audioDataUrl={getResultClipUrl(result)}
+                    fallbackText={getResultFallbackText(result)}
+                    onFallbackSound={() => playResultFallbackTone(result)}
+                  />
                 </div>
                 <h3 className="mt-1 text-lg font-extrabold sm:text-xl">
                   {result.headline}

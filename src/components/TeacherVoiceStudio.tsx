@@ -5,7 +5,6 @@ import {
   CloudUpload,
   HardDrive,
   Mic,
-  Play,
   Square,
   Trash2,
   Upload,
@@ -21,6 +20,7 @@ import {
   type VoiceClipsMap,
 } from '../firebase';
 import { soundEngine } from '../utils/soundEngine';
+import { RecordedVoiceBadge } from './RecordedVoiceBadge';
 
 interface VoiceSlotConfig {
   id: VoiceClipId;
@@ -342,6 +342,9 @@ export const TeacherVoiceStudio: React.FC<TeacherVoiceStudioProps> = ({
   const [strictTeacherOnly, setStrictTeacherOnly] = useState<boolean>(() =>
     soundEngine.isStrictTeacherVoiceOnly()
   );
+  const [soundMuted, setSoundMuted] = useState<boolean>(() =>
+    soundEngine.isMuted()
+  );
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -652,6 +655,29 @@ export const TeacherVoiceStudio: React.FC<TeacherVoiceStudioProps> = ({
           </div>
         </div>
 
+        {soundMuted && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-bold text-amber-950">
+            <span>
+              تنبيه: صوت اللعبة مكتوم حالياً، لذلك لن تُسمع التسجيلات داخل اللعبة حتى يتم إلغاء الكتم.
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.setMuted(false);
+                setSoundMuted(false);
+                soundEngine.playClick();
+                setFeedback({
+                  type: 'success',
+                  text: 'تم إلغاء كتم صوت اللعبة! ستعمل تسجيلاتك الآن في البوابات والاختبارات.',
+                });
+              }}
+              className="inline-flex min-h-[34px] items-center rounded-lg bg-amber-600 px-3 text-xs font-extrabold text-white hover:bg-amber-700 whitespace-nowrap"
+            >
+              تفعيل الصوت الآن
+            </button>
+          </div>
+        )}
+
         {/* Strict Teacher Voice Only Toggle */}
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5">
           <div className="min-w-0">
@@ -883,18 +909,13 @@ export const TeacherVoiceStudio: React.FC<TeacherVoiceStudioProps> = ({
 
                       {existing && !isRecordingThis && (
                         <>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              soundEngine.playAudioDataUrl(
-                                existing.audioDataUrl
-                              )
-                            }
-                            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-extrabold text-emerald-900 transition hover:bg-emerald-100 whitespace-nowrap"
-                          >
-                            <Play className="h-3.5 w-3.5 fill-current" />
-                            <span>استماع</span>
-                          </button>
+                          <RecordedVoiceBadge
+                            audioDataUrl={existing.audioDataUrl}
+                            tone="praise"
+                            label="استماع"
+                            ignoreMute
+                            className="min-h-[44px] px-3.5"
+                          />
 
                           <button
                             type="button"

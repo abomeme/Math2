@@ -39,6 +39,7 @@ import {
   numberToPlaceDigits,
 } from './PlaceValueNumberInput';
 import { RosesConfettiOverlay } from './RosesConfettiOverlay';
+import { RecordedVoiceBadge } from './RecordedVoiceBadge';
 import { TOTAL_VOICE_SLOTS } from './TeacherVoiceStudio';
 
 const CASTLE_IMG =
@@ -783,70 +784,74 @@ export const PalaceGatesSimulator: React.FC<PalaceGatesSimulatorProps> = ({
     };
   }, [clearAdvanceTimer]);
 
-  const speakGateQuestion = useCallback(
-    (gate: GateEvaluation): boolean => {
-      const clipId = gateToQuestionClipId(gate.gate);
-      const secretClipId = gateToSecretClipId(gate.gate);
-      if (gate.spokenQuestion) {
-        return soundEngine.playTeacherVoiceOrSpeak(
-          voiceClips[clipId]?.audioDataUrl ??
-            voiceClips[secretClipId]?.audioDataUrl,
-          gate.spokenQuestion
-        );
-      }
-      return false;
-    },
-    [voiceClips]
-  );
-
-  const speakVerdict = useCallback(
-    (targetPlan: SimulationPlan): boolean => {
-      if (targetPlan.num === 1) {
-        return soundEngine.playTeacherVoiceOrSpeak(
-          voiceClips.special_one?.audioDataUrl ??
-            voiceClips.verdict_composite?.audioDataUrl,
-          targetPlan.spokenVerdict
-        );
-      }
-      if (targetPlan.num === 2) {
-        return soundEngine.playTeacherVoiceOrSpeak(
-          voiceClips.special_two?.audioDataUrl ??
-            voiceClips.verdict_prime?.audioDataUrl,
-          targetPlan.spokenVerdict
-        );
-      }
-      const clipId: VoiceClipId =
-        targetPlan.specialNeither || !targetPlan.isPrime
-          ? 'verdict_composite'
-          : 'verdict_prime';
-      const fallbackClipUrl =
-        targetPlan.specialNeither || !targetPlan.isPrime
-          ? voiceClips.alarm_wrong?.audioDataUrl
-          : voiceClips.praise_correct?.audioDataUrl;
+  const speakGateQuestion = useCallback((gate: GateEvaluation): boolean => {
+    const latestClips = voiceClipsRef.current;
+    const clipId = gateToQuestionClipId(gate.gate);
+    const secretClipId = gateToSecretClipId(gate.gate);
+    if (gate.spokenQuestion) {
       return soundEngine.playTeacherVoiceOrSpeak(
-        voiceClips[clipId]?.audioDataUrl ?? fallbackClipUrl,
-        targetPlan.spokenVerdict
+        latestClips[clipId]?.audioDataUrl ??
+          latestClips[secretClipId]?.audioDataUrl,
+        gate.spokenQuestion
       );
-    },
-    [voiceClips]
-  );
+    }
+    return false;
+  }, []);
 
-  const speakGuardSecret = useCallback(
-    (gate: GateEvaluation) => {
-      const secretClipId = gateToSecretClipId(gate.gate);
-      const demoClipId = gateToDemoClipId(gate.gate);
-      const questionClipId = gateToQuestionClipId(gate.gate);
-      setSpeakingSecret(true);
-      soundEngine.playTeacherVoiceOrSpeak(
-        voiceClips[secretClipId]?.audioDataUrl ??
-          voiceClips[demoClipId]?.audioDataUrl ??
-          voiceClips[questionClipId]?.audioDataUrl,
-        gate.secretSpoken,
-        () => setSpeakingSecret(false)
+  const speakVerdict = useCallback((targetPlan: SimulationPlan): boolean => {
+    const latestClips = voiceClipsRef.current;
+    const fallbackTone = targetPlan.isPrime
+      ? () => soundEngine.playDetectorPrime()
+      : () => soundEngine.playDetectorCaught();
+
+    if (targetPlan.num === 1) {
+      return soundEngine.playTeacherVoiceOrSpeak(
+        latestClips.special_one?.audioDataUrl ??
+          latestClips.verdict_composite?.audioDataUrl,
+        targetPlan.spokenVerdict,
+        undefined,
+        { onError: fallbackTone }
       );
-    },
-    [voiceClips]
-  );
+    }
+    if (targetPlan.num === 2) {
+      return soundEngine.playTeacherVoiceOrSpeak(
+        latestClips.special_two?.audioDataUrl ??
+          latestClips.verdict_prime?.audioDataUrl,
+        targetPlan.spokenVerdict,
+        undefined,
+        { onError: fallbackTone }
+      );
+    }
+    const clipId: VoiceClipId =
+      targetPlan.specialNeither || !targetPlan.isPrime
+        ? 'verdict_composite'
+        : 'verdict_prime';
+    const fallbackClipUrl =
+      targetPlan.specialNeither || !targetPlan.isPrime
+        ? latestClips.alarm_wrong?.audioDataUrl
+        : latestClips.praise_correct?.audioDataUrl;
+    return soundEngine.playTeacherVoiceOrSpeak(
+      latestClips[clipId]?.audioDataUrl ?? fallbackClipUrl,
+      targetPlan.spokenVerdict,
+      undefined,
+      { onError: fallbackTone }
+    );
+  }, []);
+
+  const speakGuardSecret = useCallback((gate: GateEvaluation) => {
+    const latestClips = voiceClipsRef.current;
+    const secretClipId = gateToSecretClipId(gate.gate);
+    const demoClipId = gateToDemoClipId(gate.gate);
+    const questionClipId = gateToQuestionClipId(gate.gate);
+    setSpeakingSecret(true);
+    soundEngine.playTeacherVoiceOrSpeak(
+      latestClips[secretClipId]?.audioDataUrl ??
+        latestClips[demoClipId]?.audioDataUrl ??
+        latestClips[questionClipId]?.audioDataUrl,
+      gate.secretSpoken,
+      () => setSpeakingSecret(false)
+    );
+  }, []);
 
   const startNumberGame = useCallback(
     (num: number, shouldSpeak = true) => {
@@ -1178,8 +1183,16 @@ export const PalaceGatesSimulator: React.FC<PalaceGatesSimulatorProps> = ({
 
       // Wait until Teacher Mujtaba's praise clip finishes completely, then pause briefly and auto-advance!
       clearAdvanceTimer();
+      const latestClips = voiceClipsRef.current;
+      const praiseFallbackTone = () => {
+        if (nextStreak >= 3 && nextStreak % 3 === 0) {
+          soundEngine.playComboUp();
+        } else {
+          soundEngine.playCorrect();
+        }
+      };
       const playedPraise = soundEngine.playTeacherVoiceOrSpeak(
-        voiceClips.praise_correct?.audioDataUrl,
+        latestClips.praise_correct?.audioDataUrl,
         `${praiseTitle}! ${currentGate.reason}`,
         () => {
           clearAdvanceTimer();
@@ -1200,7 +1213,9 @@ export const PalaceGatesSimulator: React.FC<PalaceGatesSimulatorProps> = ({
               const playedFinalQ = soundEngine.playTeacherVoiceOrSpeak(
                 voiceClipsRef.current.final_question?.audioDataUrl ??
                   voiceClipsRef.current.demo_outro?.audioDataUrl,
-                askFinalSpeech
+                askFinalSpeech,
+                undefined,
+                { onError: () => soundEngine.playGateUnlock() }
               );
               if (!playedFinalQ) {
                 soundEngine.playGateUnlock();
@@ -1216,14 +1231,11 @@ export const PalaceGatesSimulator: React.FC<PalaceGatesSimulatorProps> = ({
               }
             }
           }, 550);
-        }
+        },
+        { onError: praiseFallbackTone }
       );
       if (!playedPraise) {
-        if (nextStreak >= 3 && nextStreak % 3 === 0) {
-          soundEngine.playComboUp();
-        } else {
-          soundEngine.playCorrect();
-        }
+        praiseFallbackTone();
       }
     } else {
       // WRONG CHOICE -> Teacher Mujtaba's alarm voice (+ lose 1 heart in Adventure Mode)
@@ -1248,9 +1260,12 @@ export const PalaceGatesSimulator: React.FC<PalaceGatesSimulatorProps> = ({
         spokenDetail: currentGate.wrongFeedbackSpoken,
       });
 
+      const latestClips = voiceClipsRef.current;
       const playedAlarm = soundEngine.playTeacherVoiceOrSpeak(
-        voiceClips.alarm_wrong?.audioDataUrl,
-        currentGate.wrongFeedbackSpoken
+        latestClips.alarm_wrong?.audioDataUrl,
+        currentGate.wrongFeedbackSpoken,
+        undefined,
+        { onError: () => soundEngine.playAlarmWarning() }
       );
       if (!playedAlarm) {
         soundEngine.playAlarmWarning();
@@ -1333,9 +1348,12 @@ export const PalaceGatesSimulator: React.FC<PalaceGatesSimulatorProps> = ({
           ? `أمسكه الحارس (${plan.gates[plan.caughtAtGateIndex].gate}) ← اختر «لا — غير أولي»!`
           : `يقبل ÷ ${plan.extraDivisor} ← اختر «لا — غير أولي»!`;
       setFinalVerdictHint(hintText);
+      const latestClips = voiceClipsRef.current;
       const playedAlarm = soundEngine.playTeacherVoiceOrSpeak(
-        voiceClips.alarm_wrong?.audioDataUrl,
-        hintText
+        latestClips.alarm_wrong?.audioDataUrl,
+        hintText,
+        undefined,
+        { onError: () => soundEngine.playAlarmWarning() }
       );
       if (!playedAlarm) {
         soundEngine.playAlarmWarning();
@@ -1996,7 +2014,7 @@ export const PalaceGatesSimulator: React.FC<PalaceGatesSimulatorProps> = ({
                 {stageFeedback ? (
                   <div
                     role="alert"
-                    className={`flex shrink-0 items-center justify-between gap-2 rounded-xl border-2 px-2.5 py-1.5 ${
+                    className={`flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl border-2 px-2.5 py-1.5 ${
                       stageFeedback.type === 'alarm'
                         ? 'border-rose-500 bg-rose-100 text-rose-950'
                         : 'border-emerald-400 bg-emerald-100 text-emerald-950'
@@ -2008,24 +2026,28 @@ export const PalaceGatesSimulator: React.FC<PalaceGatesSimulatorProps> = ({
                       ) : (
                         <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />
                       )}
-                      <p className="truncate text-xs font-black sm:text-sm">
+                      <p className="text-xs font-black leading-snug sm:text-sm">
                         {stageFeedback.title} · {stageFeedback.detail}
                       </p>
                     </div>
-                    {stageFeedback.type === 'alarm' && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          soundEngine.playTeacherVoiceOrSpeak(
-                            voiceClips.alarm_wrong?.audioDataUrl,
-                            stageFeedback.spokenDetail
-                          )
-                        }
-                        className="inline-flex h-7 items-center gap-1 rounded-lg border border-rose-300 bg-white px-2 text-[11px] font-extrabold text-rose-900 shrink-0"
-                      >
-                        <Volume2 className="h-3.5 w-3.5 text-rose-700" />
-                        <span>اسمع</span>
-                      </button>
+                    {stageFeedback.type === 'alarm' ? (
+                      <RecordedVoiceBadge
+                        compact
+                        showAvatar
+                        tone="alarm"
+                        audioDataUrl={voiceClips.alarm_wrong?.audioDataUrl}
+                        fallbackText={stageFeedback.spokenDetail}
+                        onFallbackSound={() => soundEngine.playAlarmWarning()}
+                      />
+                    ) : (
+                      voiceClips.praise_correct?.audioDataUrl && (
+                        <RecordedVoiceBadge
+                          compact
+                          showAvatar
+                          tone="praise"
+                          audioDataUrl={voiceClips.praise_correct.audioDataUrl}
+                        />
+                      )
                     )}
                   </div>
                 ) : (
@@ -2188,10 +2210,20 @@ export const PalaceGatesSimulator: React.FC<PalaceGatesSimulatorProps> = ({
                     {finalVerdictHint && (
                       <div
                         role="alert"
-                        className="kid-wiggle flex items-center gap-1.5 rounded-xl border-2 border-rose-400 bg-rose-100 px-2.5 py-1.5 text-xs font-black text-rose-950"
+                        className="kid-wiggle flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 border-rose-400 bg-rose-100 px-2.5 py-1.5 text-xs font-black text-rose-950"
                       >
-                        <BellRing className="h-4 w-4 shrink-0 text-rose-700" />
-                        <span className="truncate">{finalVerdictHint}</span>
+                        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                          <BellRing className="h-4 w-4 shrink-0 text-rose-700" />
+                          <span>{finalVerdictHint}</span>
+                        </div>
+                        <RecordedVoiceBadge
+                          compact
+                          showAvatar
+                          tone="alarm"
+                          audioDataUrl={voiceClips.alarm_wrong?.audioDataUrl}
+                          fallbackText={finalVerdictHint}
+                          onFallbackSound={() => soundEngine.playAlarmWarning()}
+                        />
                       </div>
                     )}
                   </div>
@@ -2295,14 +2327,36 @@ export const PalaceGatesSimulator: React.FC<PalaceGatesSimulatorProps> = ({
                         <RotateCcw className="h-4 w-4" />
                         <span>إعادة</span>
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => speakVerdict(plan)}
-                        className="inline-flex min-h-[42px] items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 text-xs font-extrabold text-slate-800 transition hover:bg-slate-50 active:scale-95 sm:min-h-[46px] whitespace-nowrap"
-                      >
-                        <Volume2 className="h-4 w-4 text-sky-700" />
-                        <span>اسمع</span>
-                      </button>
+                      <RecordedVoiceBadge
+                        showAvatar
+                        tone={
+                          plan.isPrime
+                            ? 'praise'
+                            : plan.specialNeither
+                              ? 'amber'
+                              : 'alarm'
+                        }
+                        audioDataUrl={
+                          plan.num === 1
+                            ? (voiceClips.special_one?.audioDataUrl ??
+                                voiceClips.verdict_composite?.audioDataUrl)
+                            : plan.num === 2
+                              ? (voiceClips.special_two?.audioDataUrl ??
+                                  voiceClips.verdict_prime?.audioDataUrl)
+                              : plan.specialNeither || !plan.isPrime
+                                ? (voiceClips.verdict_composite?.audioDataUrl ??
+                                    voiceClips.alarm_wrong?.audioDataUrl)
+                                : (voiceClips.verdict_prime?.audioDataUrl ??
+                                    voiceClips.praise_correct?.audioDataUrl)
+                        }
+                        fallbackText={plan.spokenVerdict}
+                        onFallbackSound={() =>
+                          plan.isPrime
+                            ? soundEngine.playDetectorPrime()
+                            : soundEngine.playDetectorCaught()
+                        }
+                        className="min-h-[42px] sm:min-h-[46px] px-3"
+                      />
                     </div>
                   </div>
                 )}

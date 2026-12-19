@@ -161,7 +161,7 @@ service cloud.firestore {
     // --- Collection: lessons ---
     match /lessons/{lessonId} {
       allow get: if isValidId(lessonId) && (existing().isPublished == true || isAdmin());
-      allow list: if existing().isPublished == true || isAdmin();
+      allow list: if resource.data.isPublished == true || isAdmin();
 
       allow create: if isAdmin()
         && isValidId(lessonId)
@@ -193,7 +193,7 @@ service cloud.firestore {
     // --- Collection: presence (Anonymous Active Students Counter) ---
     match /presence/{sessionId} {
       allow get: if isValidStudentId(sessionId) && isAdmin();
-      allow list: if existing().isOnline == true || isAdmin();
+      allow list: if resource.data.isOnline == true || isAdmin();
 
       allow create: if isValidStudentId(sessionId)
         && isValidPresence(incoming(), sessionId)
@@ -212,7 +212,7 @@ service cloud.firestore {
     // --- Collection: leaderboard (Student Names & Scores) ---
     match /leaderboard/{studentId} {
       allow get: if isValidStudentId(studentId) && existing().totalScore >= 0;
-      allow list: if existing().totalScore >= 0;
+      allow list: if resource.data.totalScore >= 0;
 
       allow create: if isValidStudentId(studentId)
         && isValidLeaderboardEntry(incoming(), studentId)
@@ -412,7 +412,7 @@ service cloud.firestore {
     // --- Collection: voiceClips (Teacher Voice Studio) ---
     match /voiceClips/{clipId} {
       allow get: if isValidVoiceClipId(clipId) && existing().audioDataUrl.size() >= 32;
-      allow list: if existing().audioDataUrl.size() >= 32 || isAdmin();
+      allow list: if resource.data.clipId != '' || isAdmin();
 
       allow create: if isAdmin()
         && isValidVoiceClipId(clipId)

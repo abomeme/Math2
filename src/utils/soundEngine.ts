@@ -81,9 +81,39 @@ function pickMaleArabicVoice(
   );
 }
 
+type PlaybackListener = (activeAudioUrl: string | null) => void;
+
+export interface PlayAudioOptions {
+  ignoreMute?: boolean;
+  onError?: () => void;
+}
+
+function dataUrlToBlobUrl(dataUrl: string): string | null {
+  try {
+    const commaIdx = dataUrl.indexOf(',');
+    if (commaIdx === -1) return null;
+    const header = dataUrl.slice(5, commaIdx); // strip "data:"
+    const mimeMatch = header.match(/^([^;]+)/);
+    const mimeType = mimeMatch ? mimeMatch[1] : 'audio/webm';
+    const base64 = dataUrl.slice(commaIdx + 1);
+    const binary = window.atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    const blob = new Blob([bytes], { type: mimeType });
+    return URL.createObjectURL(blob);
+  } catch {
+    return null;
+  }
+}
+
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private activeAudio: HTMLAudioElement | null = null;
+  private activeAudioUrl: string | null = null;
+  private blobUrlCache = new Map<string, string>();
+  private playbackListeners = new Set<PlaybackListener>();
   private activePlaybackId = 0;
   private activeFallbackTimer: number | null = null;
   private muted = false;
@@ -99,6 +129,57 @@ class SoundEngine {
       this.muted = false;
       this.strictTeacherOnly = true;
     }
+  }
+
+  public subscribePlayback(listener: PlaybackListener): () => void {
+    this.playbackListeners.add(listener);
+    return () => {
+      this.playbackListeners.delete(listener);
+    };
+  }
+
+  public getActiveAudioUrl(): string | null {
+    return this.activeAudioUrl;
+  }
+
+  private setActiveAudioUrl(url: string | null): void {
+    if (this.activeAudioUrl === url) return;
+    this.activeAudioUrl = url;
+    this.playbackListeners.forEach((listener) => {
+      try {
+        listener(url);
+      } catch {
+        // ignore listener error
+      }
+    });
+  }
+
+  private getOrCreateAudioElement(): HTMLAudioElement {
+    if (!this.activeAudio) {
+      const audio = new Audio();
+      audio.preload = 'auto';
+      this.activeAudio = audio;
+    }
+    return this.activeAudio;
+  }
+
+  private resolvePlayableSrc(audioDataUrl: string): string {
+    if (!audioDataUrl.startsWith('data:audio/')) return audioDataUrl;
+    const cached = this.blobUrlCache.get(audioDataUrl);
+    if (cached) return cached;
+    const blobUrl = dataUrlToBlobUrl(audioDataUrl);
+    if (blobUrl) {
+      if (this.blobUrlCache.size > 32) {
+        const firstEntry = this.blobUrlCache.entries().next().value;
+        if (firstEntry) {
+          URL.revokeObjectURL(firstEntry[1]);
+          this.blobUrlCache.delete(firstEntry[0]);
+        }
+      }
+      this.blobUrlCache.set(audioDataUrl, blobUrl);
+      return blobUrl;
+    }
+    return audioDataUrl;
   }
 
   public isMuted(): boolean {
@@ -151,13 +232,14 @@ class SoundEngine {
       try {
         this.activeAudio.onended = null;
         this.activeAudio.onerror = null;
+        this.activeAudio.onloadedmetadata = null;
         this.activeAudio.pause();
         this.activeAudio.currentTime = 0;
       } catch {
         // ignore
       }
-      this.activeAudio = null;
     }
+    this.setActiveAudioUrl(null);
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();
@@ -169,13 +251,14 @@ class SoundEngine {
 
   public playAudioDataUrl(
     audioDataUrl: string,
-    onComplete?: () => void
+    onComplete?: () => void,
+    options?: PlayAudioOptions
   ): boolean {
     if (typeof window === 'undefined') {
       onComplete?.();
       return false;
     }
-    if (this.muted) {
+    if (this.muted && !options?.ignoreMute) {
       if (onComplete) {
         const playbackId = ++this.activePlaybackId;
         this.clearFallbackTimer();
@@ -192,27 +275,38 @@ class SoundEngine {
       this.stopSpeaking();
       const playbackId = this.activePlaybackId;
       let finished = false;
-      const finishOnce = () => {
+      let triedRawDataUrlFallback = false;
+
+      const finishOnce = (failed = false) => {
         if (finished || this.activePlaybackId !== playbackId) return;
         finished = true;
         this.clearFallbackTimer();
-        if (this.activeAudio === audio) {
-          this.activeAudio = null;
+        this.setActiveAudioUrl(null);
+        if (failed) {
+          options?.onError?.();
         }
         onComplete?.();
       };
 
-      const audio = new Audio();
-      audio.preload = 'auto';
-      audio.src = audioDataUrl;
-      this.activeAudio = audio;
+      const audio = this.getOrCreateAudioElement();
+      const playableSrc = this.resolvePlayableSrc(audioDataUrl);
+      audio.src = playableSrc;
+      audio.currentTime = 0;
+      this.setActiveAudioUrl(audioDataUrl);
 
       audio.onended = () => {
-        finishOnce();
+        finishOnce(false);
       };
 
       audio.onerror = () => {
-        finishOnce();
+        if (finished || this.activePlaybackId !== playbackId) return;
+        if (!triedRawDataUrlFallback && playableSrc !== audioDataUrl) {
+          triedRawDataUrlFallback = true;
+          audio.src = audioDataUrl;
+          void audio.play().catch(() => finishOnce(true));
+          return;
+        }
+        finishOnce(true);
       };
 
       // Update safety timeout once real audio duration metadata loads (supports up to 60s teacher clips)
@@ -221,23 +315,27 @@ class SoundEngine {
         if (Number.isFinite(audio.duration) && audio.duration > 0) {
           this.clearFallbackTimer();
           this.activeFallbackTimer = window.setTimeout(
-            finishOnce,
+            () => finishOnce(false),
             Math.ceil(audio.duration * 1000) + 2500
           );
         }
       };
 
       // Initial safety ceiling (65s max) in case metadata/onended never fire
-      this.activeFallbackTimer = window.setTimeout(finishOnce, 65000);
+      this.activeFallbackTimer = window.setTimeout(() => finishOnce(false), 65000);
 
       void audio.play().catch(() => {
-        // Autoplay restriction fallback: complete cleanly after brief pause
+        // Autoplay restriction or decode failure: trigger error fallback immediately so user hears feedback
         if (finished || this.activePlaybackId !== playbackId) return;
+        options?.onError?.();
+        this.setActiveAudioUrl(null);
         this.clearFallbackTimer();
-        this.activeFallbackTimer = window.setTimeout(finishOnce, 1400);
+        this.activeFallbackTimer = window.setTimeout(() => finishOnce(false), 1200);
       });
       return true;
     } catch {
+      this.setActiveAudioUrl(null);
+      options?.onError?.();
       onComplete?.();
       return false;
     }
@@ -246,9 +344,10 @@ class SoundEngine {
   public playTeacherVoiceOrSpeak(
     customAudioDataUrl: string | undefined,
     fallbackText: string,
-    onComplete?: () => void
+    onComplete?: () => void,
+    options?: PlayAudioOptions
   ): boolean {
-    if (this.muted) {
+    if (this.muted && !options?.ignoreMute) {
       if (onComplete) {
         const playbackId = ++this.activePlaybackId;
         this.clearFallbackTimer();
@@ -261,7 +360,7 @@ class SoundEngine {
       return false;
     }
     if (customAudioDataUrl && customAudioDataUrl.startsWith('data:audio/')) {
-      const ok = this.playAudioDataUrl(customAudioDataUrl, onComplete);
+      const ok = this.playAudioDataUrl(customAudioDataUrl, onComplete, options);
       if (ok) return true;
     }
     if (this.strictTeacherOnly) {

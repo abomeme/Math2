@@ -24,6 +24,7 @@ import {
 } from '../utils/studentStorage';
 import { soundEngine } from '../utils/soundEngine';
 import { RosesConfettiOverlay } from './RosesConfettiOverlay';
+import { RecordedVoiceBadge } from './RecordedVoiceBadge';
 
 const ROYAL_CROWN_IMG =
   '/src/assets/images/royal_victory_crown_1797004535026.jpg';
@@ -74,7 +75,9 @@ export const PrimeQuizArena: React.FC<PrimeQuizArenaProps> = ({
       voiceClips.praise_correct?.audioDataUrl;
     const played = soundEngine.playTeacherVoiceOrSpeak(
       clipUrl,
-      `ألف مبروك يا ${studentDisplayName}! حصلت على التاج الملكي للأعداد الأولية!`
+      `ألف مبروك يا ${studentDisplayName}! حصلت على التاج الملكي للأعداد الأولية!`,
+      undefined,
+      { onError: () => soundEngine.playRoyalVictory() }
     );
     if (!played) {
       soundEngine.playRoyalVictory();
@@ -88,7 +91,9 @@ export const PrimeQuizArena: React.FC<PrimeQuizArenaProps> = ({
       voiceClips.praise_correct?.audioDataUrl;
     const played = soundEngine.playTeacherVoiceOrSpeak(
       clipUrl,
-      `مبروك النجاح يا ${studentDisplayName}!`
+      `مبروك النجاح يا ${studentDisplayName}!`,
+      undefined,
+      { onError: () => soundEngine.playExamPass() }
     );
     if (!played) {
       soundEngine.playExamPass();
@@ -115,7 +120,9 @@ export const PrimeQuizArena: React.FC<PrimeQuizArenaProps> = ({
       setScore((prev) => prev + 1);
       const played = soundEngine.playTeacherVoiceOrSpeak(
         voiceClips.praise_correct?.audioDataUrl,
-        `أحسنت يا ${studentDisplayName}! إجابة صحيحة!`
+        `أحسنت يا ${studentDisplayName}! إجابة صحيحة!`,
+        undefined,
+        { onError: () => soundEngine.playCorrect() }
       );
       if (!played) {
         soundEngine.playCorrect();
@@ -123,7 +130,9 @@ export const PrimeQuizArena: React.FC<PrimeQuizArenaProps> = ({
     } else {
       const played = soundEngine.playTeacherVoiceOrSpeak(
         voiceClips.alarm_wrong?.audioDataUrl,
-        'حاول مرة أخرى يا بطل!'
+        'حاول مرة أخرى يا بطل!',
+        undefined,
+        { onError: () => soundEngine.playWrong() }
       );
       if (!played) {
         soundEngine.playWrong();
@@ -153,7 +162,9 @@ export const PrimeQuizArena: React.FC<PrimeQuizArenaProps> = ({
       } else {
         const played = soundEngine.playTeacherVoiceOrSpeak(
           voiceClips.alarm_wrong?.audioDataUrl,
-          `لا تستسلم يا ${studentDisplayName}! أعد المحاولة وستنجح بالتأكيد!`
+          `لا تستسلم يا ${studentDisplayName}! أعد المحاولة وستنجح بالتأكيد!`,
+          undefined,
+          { onError: () => soundEngine.playWrong() }
         );
         if (!played) {
           soundEngine.playWrong();
@@ -317,6 +328,30 @@ export const PrimeQuizArena: React.FC<PrimeQuizArenaProps> = ({
               {getEncouragement(score, studentDisplayName)}
             </p>
 
+            <div className="mt-4 flex justify-center">
+              <RecordedVoiceBadge
+                showAvatar
+                tone={passed ? 'praise' : 'alarm'}
+                audioDataUrl={
+                  passed
+                    ? (voiceClips.quiz_pass?.audioDataUrl ??
+                        voiceClips.verdict_prime?.audioDataUrl ??
+                        voiceClips.praise_correct?.audioDataUrl)
+                    : voiceClips.alarm_wrong?.audioDataUrl
+                }
+                fallbackText={
+                  passed
+                    ? `مبروك النجاح يا ${studentDisplayName}!`
+                    : `لا تستسلم يا ${studentDisplayName}! أعد المحاولة وستنجح بالتأكيد!`
+                }
+                onFallbackSound={() =>
+                  passed
+                    ? soundEngine.playExamPass()
+                    : soundEngine.playWrong()
+                }
+              />
+            </div>
+
             <div className="mt-7 flex flex-col items-center justify-center gap-3 sm:flex-row">
               {passed && nextLevel && (
                 <button
@@ -417,15 +452,37 @@ export const PrimeQuizArena: React.FC<PrimeQuizArenaProps> = ({
               className={`kid-pop mb-3 rounded-2xl border p-3 ${
                 isCorrectSelection
                   ? 'border-emerald-200 bg-emerald-50 text-emerald-950'
-                  : 'border-amber-200 bg-amber-50 text-amber-950'
+                  : 'border-rose-300 bg-rose-50 text-rose-950'
               }`}
             >
-              <p className="text-xs font-extrabold sm:text-sm">
-                {isCorrectSelection
-                  ? `إجابة صحيحة وممتازة يا ${studentDisplayName}!`
-                  : 'إجابة غير دقيقة — الشرح:'}
-              </p>
-              <p className="mt-0.5 text-xs leading-relaxed sm:text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-extrabold sm:text-sm">
+                  {isCorrectSelection
+                    ? `إجابة صحيحة وممتازة يا ${studentDisplayName}!`
+                    : 'إجابة غير دقيقة — الشرح:'}
+                </p>
+                <RecordedVoiceBadge
+                  compact
+                  showAvatar
+                  tone={isCorrectSelection ? 'praise' : 'alarm'}
+                  audioDataUrl={
+                    isCorrectSelection
+                      ? voiceClips.praise_correct?.audioDataUrl
+                      : voiceClips.alarm_wrong?.audioDataUrl
+                  }
+                  fallbackText={
+                    isCorrectSelection
+                      ? `أحسنت يا ${studentDisplayName}! إجابة صحيحة!`
+                      : 'حاول مرة أخرى يا بطل!'
+                  }
+                  onFallbackSound={() =>
+                    isCorrectSelection
+                      ? soundEngine.playCorrect()
+                      : soundEngine.playWrong()
+                  }
+                />
+              </div>
+              <p className="mt-1 text-xs leading-relaxed sm:text-sm">
                 {currentQ.explanation}
               </p>
             </div>
